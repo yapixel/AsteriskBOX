@@ -493,6 +493,7 @@ internal fun compileTunInbound(
         put("tag", APP_TUN_INBOUND)
         put("interface_name", SingBoxTunDevice)
         put("auto_redirect", true)
+        put("auto_redirect_input_mark", SingBoxTunAutoRedirectInputMark)
         put("auto_redirect_output_mark", SingBoxTunAutoRedirectOutputMark)
         val sharedInterfaces = normalizeTunSharedNetworkInterfaces(appState.tunSharedNetworkInterfaces)
             .filterNot { it == "lo" }
