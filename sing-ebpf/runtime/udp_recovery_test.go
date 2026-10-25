@@ -1,0 +1,308 @@
+//go:build with_ebpf && (linux || android)
+
+package runtime
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	core "github.com/CHIZI-0618/sing-ebpf"
+)
+
+type testUDPRecoveryBackend struct {
+	sweeps    chan struct{}
+	deletes   chan core.UDPReleaseEvent
+	drops     atomic.Uint64
+	closed    atomic.Bool
+	access    sync.Mutex
+	results   []core.UDPRecoverySweepResult
+	sweepErr  error
+	dropError atomic.Bool
+}
+
+func (b *testUDPRecoveryBackend) SweepUDPRecovery(time.Duration, uint32) (core.UDPRecoverySweepResult, error) {
+	select {
+	case b.sweeps <- struct{}{}:
+	default:
+	}
+	b.access.Lock()
+	defer b.access.Unlock()
+	if len(b.results) == 0 {
+		return core.UDPRecoverySweepResult{Complete: true}, b.sweepErr
+	}
+	result := b.results[0]
+	b.results = b.results[1:]
+	return result, b.sweepErr
+}
+
+func (b *testUDPRecoveryBackend) DeleteUDPRecovery(listener netip.AddrPort, cookie uint64, generation uint32, releasedAt uint64) (bool, error) {
+	b.deletes <- core.UDPReleaseEvent{Listener: listener, SocketCookie: cookie, NetworkGeneration: generation, ReleasedAtNS: releasedAt}
+	return true, nil
+}
+
+func (b *testUDPRecoveryBackend) UDPReleaseNotificationDrops() (uint64, error) {
+	if b.dropError.Load() {
+		return 0, errors.New("drop counter unavailable")
+	}
+	return b.drops.Load(), nil
+}
+
+func (b *testUDPRecoveryBackend) IsClosed() bool { return b.closed.Load() }
+
+func newTestUDPRecoveryBackend() *testUDPRecoveryBackend {
+	return &testUDPRecoveryBackend{sweeps: make(chan struct{}, 16), deletes: make(chan core.UDPReleaseEvent, 16)}
+}
+
+func TestUDPRecoveryDropCounterValidity(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	if scheduler.Diagnostics().KernelEventDropsKnown {
+		t.Fatal("unsampled counter reported as a measured zero")
+	}
+	scheduler.Start(context.Background(), true)
+	defer scheduler.Stop()
+	await := func(known bool) {
+		t.Helper()
+		deadline := time.NewTimer(time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		for scheduler.Diagnostics().KernelEventDropsKnown != known {
+			select {
+			case <-tick.C:
+			case <-deadline.C:
+				t.Fatalf("kernel drop validity did not become %v", known)
+			}
+		}
+	}
+	await(true)
+	backend.dropError.Store(true)
+	await(false)
+}
+
+func testUDPRecoverySchedule() UDPRecoverySchedule {
+	return UDPRecoverySchedule{
+		MaxIdle:          10 * time.Millisecond,
+		SweepBudget:      4,
+		QueueSize:        1,
+		Continuation:     time.Millisecond,
+		FallbackInterval: 5 * time.Millisecond,
+		WatchdogInterval: 5 * time.Millisecond,
+	}
+}
+
+func waitUDPRecoverySignal(t *testing.T, signal <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-signal:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for UDP recovery work")
+	}
+}
+
+func TestUDPRecoverySchedulerDeletesReleaseDeadline(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if !scheduler.Start(ctx, true) {
+		t.Fatal("scheduler did not start")
+	}
+	defer scheduler.Stop()
+	event := core.UDPReleaseEvent{
+		Listener:          netip.MustParseAddrPort("127.0.0.1:5353"),
+		SocketCookie:      7,
+		NetworkGeneration: 3,
+		ReleasedAtNS:      11,
+	}
+	if !scheduler.Enqueue(event) {
+		t.Fatal("release event was not queued")
+	}
+	select {
+	case deleted := <-backend.deletes:
+		if deleted != event {
+			t.Fatalf("unexpected release event: %+v", deleted)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("release deadline was not processed")
+	}
+}
+
+func TestUDPRecoverySchedulerCoalescesOverflowIntoSweep(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	overflow := make(chan struct{}, 1)
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{
+		QueueOverflow: func(time.Time) { overflow <- struct{}{} },
+	})
+	// Fill the queue before the goroutine can consume it.
+	scheduler.access.Lock()
+	scheduler.events = make(chan core.UDPReleaseEvent, 1)
+	scheduler.sweepWake = make(chan struct{}, 1)
+	scheduler.expiryWake = make(chan struct{}, 1)
+	scheduler.readerError = make(chan struct{}, 1)
+	scheduler.events <- core.UDPReleaseEvent{}
+	scheduler.access.Unlock()
+	if scheduler.Enqueue(core.UDPReleaseEvent{}) {
+		t.Fatal("overflowed event unexpectedly queued")
+	}
+	waitUDPRecoverySignal(t, overflow)
+	if diagnostics := scheduler.Diagnostics(); diagnostics.UserspaceQueueOverflows != 1 || diagnostics.KernelEventDrops != 0 {
+		t.Fatalf("userspace loss was misclassified: %+v", diagnostics)
+	}
+}
+
+func TestUDPRecoverySchedulerContinuesPartialSweep(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	backend.results = []core.UDPRecoverySweepResult{{Complete: false}, {Complete: true}}
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx, true)
+	defer scheduler.Stop()
+	scheduler.RequestSweep()
+	waitUDPRecoverySignal(t, backend.sweeps)
+	waitUDPRecoverySignal(t, backend.sweeps)
+}
+
+func TestUDPRecoverySchedulerDetectsKernelLoss(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx, true)
+	defer scheduler.Stop()
+	backend.drops.Store(1)
+	waitUDPRecoverySignal(t, backend.sweeps)
+	if diagnostics := scheduler.Diagnostics(); diagnostics.KernelEventDrops != 1 || diagnostics.UserspaceQueueOverflows != 0 {
+		t.Fatalf("kernel loss was misclassified: %+v", diagnostics)
+	}
+}
+
+func TestUDPRecoverySchedulerBoundsDeadlineBacklog(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	config := testUDPRecoverySchedule()
+	config.MaxIdle = time.Hour
+	s := NewUDPRecoveryScheduler(backend, config, UDPRecoveryHooks{})
+	s.Start(t.Context(), true)
+	defer s.Stop()
+	deadline := time.Now().Add(time.Second)
+	for s.Diagnostics().DeadlineOverflows == 0 && time.Now().Before(deadline) {
+		s.Enqueue(core.UDPReleaseEvent{SocketCookie: 1})
+		time.Sleep(time.Millisecond)
+	}
+	if s.Diagnostics().DeadlineOverflows == 0 {
+		t.Fatal("deadline backlog was not bounded")
+	}
+	waitUDPRecoverySignal(t, backend.sweeps)
+}
+
+func TestUDPRecoverySchedulerReaderFailureEnablesFallback(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx, true)
+	defer scheduler.Stop()
+	scheduler.ReaderFailed()
+	waitUDPRecoverySignal(t, backend.sweeps)
+	waitUDPRecoverySignal(t, backend.sweeps)
+}
+
+func TestUDPRecoverySchedulerCompatibilityFallback(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx, false)
+	defer scheduler.Stop()
+	waitUDPRecoverySignal(t, backend.sweeps)
+}
+
+func TestUDPRecoverySchedulerRetainsPreStartExpiryRequest(t *testing.T) {
+	backend := newTestUDPRecoveryBackend()
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	scheduler.RequestExpirySweep()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx, true)
+	defer scheduler.Stop()
+	// Expiry requests schedule a delayed source-of-truth sweep rather than an
+	// immediate scan so a newly created recovery entry can age first.
+	waitUDPRecoverySignal(t, backend.sweeps)
+}
+
+func TestUDPRecoverySchedulerRetriesFailedSweep(t *testing.T) {
+	var calls atomic.Int32
+	backend := &fakeCgroupRecoveryBackend{swept: make(chan struct{}, 4)}
+	backend.sweepFunc = func() (core.UDPRecoverySweepResult, error) {
+		if calls.Add(1) == 1 {
+			return core.UDPRecoverySweepResult{}, errors.New("temporary failure")
+		}
+		return core.UDPRecoverySweepResult{Complete: true}, nil
+	}
+	scheduler := NewUDPRecoveryScheduler(backend, testUDPRecoverySchedule(), UDPRecoveryHooks{})
+	scheduler.Start(t.Context(), true)
+	defer scheduler.Stop()
+	scheduler.RequestSweep()
+	waitUDPRecoverySignal(t, backend.swept)
+	waitUDPRecoverySignal(t, backend.swept)
+}
+
+func TestUDPRecoverySchedulerConcurrentStopJoinsWorker(t *testing.T) {
+	entered, released, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(released) }) }
+	defer release()
+	backend := &fakeCgroupRecoveryBackend{}
+	backend.sweepFunc = func() (core.UDPRecoverySweepResult, error) {
+		close(entered)
+		<-released
+		close(exited)
+		return core.UDPRecoverySweepResult{Complete: true}, nil
+	}
+	config := UDPRecoverySchedule{MaxIdle: time.Hour, WatchdogInterval: time.Hour}
+	scheduler := NewUDPRecoveryScheduler(backend, config, UDPRecoveryHooks{})
+	if !scheduler.Start(t.Context(), true) || scheduler.Start(t.Context(), true) {
+		t.Fatal("scheduler did not enforce a single owner")
+	}
+	scheduler.RequestSweep()
+	waitUDPRecoverySignal(t, entered)
+	results := make(chan bool, 8)
+	for range cap(results) {
+		go func() {
+			scheduler.Stop()
+			select {
+			case <-exited:
+				results <- true
+			default:
+				results <- false
+			}
+		}()
+	}
+	release()
+	for range cap(results) {
+		select {
+		case joined := <-results:
+			if !joined {
+				t.Fatal("Stop returned while the backend was still in use")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("concurrent Stop did not complete")
+		}
+	}
+	if scheduler.Start(t.Context(), true) || scheduler.Enqueue(core.UDPReleaseEvent{}) {
+		t.Fatal("stopped scheduler accepted new work")
+	}
+	scheduler.RequestExpirySweep()
+	scheduler.Stop()
+	neverStarted := NewUDPRecoveryScheduler(backend, config, UDPRecoveryHooks{})
+	neverStarted.Stop()
+	if neverStarted.Start(t.Context(), false) {
+		t.Fatal("scheduler started after being stopped")
+	}
+}
