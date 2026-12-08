@@ -215,15 +215,83 @@ val AppState.effectiveLocalDnsEnabled: Boolean
  * counters) is deliberately excluded: editing it never changes the running core.
  */
 internal fun AppState.outboundConfigChangedFrom(previous: AppState): Boolean {
-    if (outbounds != previous.outbounds) return true
+    if (outbounds.size != previous.outbounds.size) return true
     if (outboundGroups.size != previous.outboundGroups.size) return true
+    val outboundsChanged = outbounds.zip(previous.outbounds).any { (current, prior) ->
+        if (enableConfigOverrideScript || previous.enableConfigOverrideScript) {
+            current != prior
+        } else {
+            !current.matchesRuntimeConfig(prior)
+        }
+    }
+    if (outboundsChanged) return true
     return outboundGroups.zip(previous.outboundGroups).any { (current, prior) ->
         current.id != prior.id ||
-            current.name != prior.name ||
+            ((enableConfigOverrideScript || previous.enableConfigOverrideScript) && current.name != prior.name) ||
             current.enabled != prior.enabled ||
             current.detour != prior.detour ||
             current.landing != prior.landing
     }
+}
+
+private fun OutboundState.matchesRuntimeConfig(other: OutboundState): Boolean {
+    if (this == other) return true
+    if (id != other.id || groupId != other.groupId || type != other.type) return false
+    if (json == other.json) return true
+    return jsonObjectWithoutTagEquals(jsonObject(), other.jsonObject())
+}
+
+private fun SingBoxEndpointState.matchesRuntimeConfig(other: SingBoxEndpointState): Boolean {
+    if (this == other) return true
+    if (id != other.id || type != other.type) return false
+    if (json == other.json) return true
+    return jsonObjectWithoutTagEquals(jsonObject(), other.jsonObject())
+}
+
+private fun jsonObjectWithoutTagEquals(
+    current: kotlinx.serialization.json.JsonObject?,
+    previous: kotlinx.serialization.json.JsonObject?,
+): Boolean {
+    if (current == null || previous == null) return false
+    val currentTrimmed = current.toMutableMap().apply { remove("tag") }
+    val previousTrimmed = previous.toMutableMap().apply { remove("tag") }
+    return currentTrimmed == previousTrimmed
+}
+
+internal fun AppState.runtimeConfigChangedFrom(previous: AppState): Boolean {
+    if (outboundConfigChangedFrom(previous)) return true
+    if (endpoints.size != previous.endpoints.size) return true
+    val endpointsChanged = endpoints.zip(previous.endpoints).any { (current, prior) ->
+        if (enableConfigOverrideScript || previous.enableConfigOverrideScript) {
+            current != prior
+        } else {
+            !current.matchesRuntimeConfig(prior)
+        }
+    }
+    if (endpointsChanged) return true
+    return selectors != previous.selectors ||
+        routeFinal != previous.routeFinal ||
+        routeDefaultDomainResolver != previous.routeDefaultDomainResolver ||
+        routeAutoDetectInterface != previous.routeAutoDetectInterface ||
+        routeOverrideAndroidVpn != previous.routeOverrideAndroidVpn ||
+        routeDefaultNetworkStrategy != previous.routeDefaultNetworkStrategy ||
+        routeDefaultNetworkTypes != previous.routeDefaultNetworkTypes ||
+        routeDefaultFallbackNetworkTypes != previous.routeDefaultFallbackNetworkTypes ||
+        routeDefaultFallbackDelay != previous.routeDefaultFallbackDelay ||
+        routeFindProcess != previous.routeFindProcess ||
+        routeRules != previous.routeRules ||
+        dnsFinal != previous.dnsFinal ||
+        dnsCacheCapacity != previous.dnsCacheCapacity ||
+        dnsOptimisticCache != previous.dnsOptimisticCache ||
+        dnsDisableCache != previous.dnsDisableCache ||
+        dnsDisableExpire != previous.dnsDisableExpire ||
+        dnsTimeout != previous.dnsTimeout ||
+        enableFakeIp != previous.enableFakeIp ||
+        dnsFakeIpRange != previous.dnsFakeIpRange ||
+        storeFakeIp != previous.storeFakeIp ||
+        storeDns != previous.storeDns ||
+        dnsServers != previous.dnsServers ||
+        dnsRules != previous.dnsRules
 }
 
 /** Marks the running core as stale after an outbound-side edit. */
@@ -234,17 +302,17 @@ internal fun AppState.withConfigRestartPendingFrom(previous: AppState): AppState
 }
 
 /**
- * Clears the marker once it cannot describe a live core any more: the service is
- * stopped, or it just (re)started — a launch always compiles the current state.
- *
- * Mirrors META, which drops its pending-restart id when the proxy is observed as not
- * running; the extra `proxyRunning` transition covers starts from the tile, the
- * broadcast receiver and the home screen, none of which go through our restart button.
+ * Settles [pendingConfigRestart] across state transitions: clears it when the core stops or
+ * restarts (since a launch always compiles current state), honors an explicit clear, and sets
+ * it whenever a runtime-affecting config field changes while the core stays running.
  */
 internal fun AppState.withSettledConfigRestart(previous: AppState): AppState {
-    if (!pendingConfigRestart) return this
-    if (!proxyRunning || proxyRunning != previous.proxyRunning) return copy(pendingConfigRestart = false)
-    return this
+    if (!proxyRunning || proxyRunning != previous.proxyRunning) {
+        return if (pendingConfigRestart) copy(pendingConfigRestart = false) else this
+    }
+    if (previous.pendingConfigRestart && !pendingConfigRestart) return this
+    if (pendingConfigRestart) return this
+    return if (runtimeConfigChangedFrom(previous)) copy(pendingConfigRestart = true) else this
 }
 
 val AppState.rootIpv6DataPathEnabled: Boolean
