@@ -92,6 +92,24 @@ private fun AboutAppIcon(
 }
 
 @Composable
+internal fun AboutUpdateSection(
+    onCheckUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AsteriskSection(
+        modifier = modifier.fillMaxWidth(),
+        title = stringResource(R.string.settings_check_update),
+    ) {
+        AsteriskListRow(
+            title = stringResource(R.string.settings_check_update),
+            summary = "v${ProjectInfo.VERSION_NAME} (${ProjectInfo.VERSION_CODE})",
+            leadingIcon = Icons.Rounded.Sync,
+            onClick = onCheckUpdate,
+        )
+    }
+}
+
+@Composable
 internal fun AboutRuntimeSection(
     modifier: Modifier = Modifier,
 ) {
