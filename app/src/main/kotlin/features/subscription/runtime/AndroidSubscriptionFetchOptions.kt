@@ -39,7 +39,7 @@ internal suspend fun AndroidSubscriptionFetchOptions.toHttpProxy(): AndroidSubsc
     )
 }
 
-/** Resolve a usable loopback SOCKS proxy without querying VPN/ROOT service state. */
+/** Resolve a usable loopback SOCKS proxy without querying service state. */
 private suspend fun availableLocalProxy(
     configuredOptions: LocalProxyOptions?,
 ): LocalProxyOptions? = withContext(Dispatchers.IO) {

@@ -85,7 +85,6 @@ import features.outbound.display.copyOutboundGroupShareLinks
 import features.outbound.editor.OutboundEditorRegistry
 import features.outbound.group.OutboundGroupEmptyState
 import features.outbound.share.OutboundShareAction
-import features.outbound.share.isXdriveLink
 import features.outbound.share.outboundShareUrlPayload
 import features.outbound.usecase.OutboundCommandResult
 import features.outbound.usecase.importer.singBoxOutboundConfigFormatter
@@ -234,7 +233,6 @@ internal fun OutboundListPage(
     val stateChangedMessage = stringResource(R.string.outbound_group_sync_failed)
     val emptyClipboardMessage = stringResource(R.string.common_clipboard_empty)
     val copiedMessage = stringResource(R.string.common_copied)
-    val xdriveNotice = stringResource(R.string.outbound_share_xdrive_notice)
     val noPingTargetsMessage = stringResource(R.string.outbound_ping_no_targets)
 
     LaunchedEffect(appState.outbounds) {
@@ -251,7 +249,7 @@ internal fun OutboundListPage(
         val targetGroupId = selectedGroup?.id ?: return
         var stage = ImportStage.PARSE
         try {
-            val formatter = context.singBoxOutboundConfigFormatter(stateStore.state.value.runMode)
+            val formatter = context.singBoxOutboundConfigFormatter()
             val result = withContext(Dispatchers.Default) {
                 parseOutboundImportContent(content, formatter)
             }
@@ -660,7 +658,7 @@ internal fun OutboundListPage(
                                                 OutboundBatchDeleteAction.DUPLICATES ->
                                                     duplicateOutbounds(targets, selectedTags)
                                                 OutboundBatchDeleteAction.INVALID -> {
-                                                    val formatter = context.singBoxOutboundConfigFormatter(snapshot.runMode)
+                                                    val formatter = context.singBoxOutboundConfigFormatter()
                                                     targets.filter { isInvalidOutbound(it, formatter) }
                                                 }
                                                 OutboundBatchDeleteAction.ALL -> targets
@@ -798,7 +796,6 @@ internal fun OutboundListPage(
                     when (action) {
                         OutboundShareAction.QR_CODE -> {
                             outboundShareUrlPayload(action, shareUrlResult)?.let { url ->
-                                if (url.isXdriveLink()) launchOperation { services.tipNotifier.show(xdriveNotice) }
                                 qrCodeDialogState = OutboundQrDialogState(
                                     title = outbound.remarks.ifBlank { outbound.type },
                                     url = url,
@@ -810,8 +807,7 @@ internal fun OutboundListPage(
                             outboundShareUrlPayload(action, shareUrlResult)?.let { url ->
                                 launchOperation {
                                     clipboard.setPlainText(url)
-                                    val message = if (url.isXdriveLink()) "$copiedMessage\n$xdriveNotice" else copiedMessage
-                                    services.tipNotifier.show(message)
+                                    services.tipNotifier.show(copiedMessage)
                                 }
                             }
                         }

@@ -11,8 +11,7 @@ import ui.components.AsteriskCancelButton
 import ui.components.AsteriskSaveButton
 import ui.icons.AsteriskIcons as Icons
 import engine.network.isCidrAddress
-import engine.network.isIpAddress
-import engine.vpn.VpnDefaults
+import engine.root.mode.TunDefaults
 import ui.text.formatTemplate
 import utils.toIntInRangeOrNull
 
@@ -20,21 +19,11 @@ import utils.toIntInRangeOrNull
 @Composable
 internal fun tunSettingsSummary(
     mtu: String,
-    vpnDns: String,
     ipv4Cidr: String,
     ipv6Cidr: String,
-    showVpnDns: Boolean,
 ): String {
-    val template = stringResource(
-        if (showVpnDns) {
-            R.string.settings_tun_summary
-        } else {
-            R.string.settings_tun_summary_without_dns
-        },
-    )
-    return template.formatTemplate(
+    return stringResource(R.string.settings_tun_summary).formatTemplate(
         "mtu" to mtu,
-        "vpnDns" to vpnDns,
         "ipv4" to ipv4Cidr,
         "ipv6" to ipv6Cidr,
     )
@@ -45,23 +34,15 @@ internal fun TunSettingsBottomSheet(
     show: Boolean,
     saving: Boolean,
     mtu: String,
-    vpnDns: String,
     ipv4Cidr: String,
     ipv6Cidr: String,
-    showVpnDns: Boolean,
     onMtuChange: (String) -> Unit,
-    onVpnDnsChange: (String) -> Unit,
     onIpv4CidrChange: (String) -> Unit,
     onIpv6CidrChange: (String) -> Unit,
     onDismissRequest: () -> Unit,
-    onSave: (String, String, String, String) -> Unit,
+    onSave: (String, String, String) -> Unit,
 ) {
     val mtuError = if (isTunMtu(mtu)) null else stringResource(R.string.settings_tun_mtu_invalid)
-    val vpnDnsError = if (!showVpnDns || isTunVpnDns(vpnDns)) {
-        null
-    } else {
-        stringResource(R.string.settings_tun_dns_invalid)
-    }
     val ipv4CidrError = if (isTunIpv4Cidr(ipv4Cidr)) {
         null
     } else {
@@ -72,7 +53,7 @@ internal fun TunSettingsBottomSheet(
     } else {
         stringResource(R.string.settings_tun_ipv6_cidr_invalid)
     }
-    val canSave = listOf(mtuError, vpnDnsError, ipv4CidrError, ipv6CidrError).all { it == null }
+    val canSave = listOf(mtuError, ipv4CidrError, ipv6CidrError).all { it == null }
 
     SettingsModalBottomSheet(
         show = show,
@@ -90,7 +71,6 @@ internal fun TunSettingsBottomSheet(
                     if (canSave) {
                         onSave(
                             mtu.trim(),
-                            vpnDns.trim(),
                             ipv4Cidr.trim(),
                             ipv6Cidr.trim(),
                         )
@@ -110,14 +90,6 @@ internal fun TunSettingsBottomSheet(
                     keyboardOptions = fiveDigitKeyboardOptions(),
                     sanitizeInput = ::sanitizeFiveDigitInput,
                 )
-                if (showVpnDns) {
-                    SettingsTextField(
-                        value = vpnDns,
-                        onValueChange = onVpnDnsChange,
-                        label = stringResource(R.string.settings_tun_vpn_dns),
-                        errorText = vpnDnsError,
-                    )
-                }
                 SettingsTextField(
                     value = ipv4Cidr,
                     onValueChange = onIpv4CidrChange,
@@ -137,11 +109,7 @@ internal fun TunSettingsBottomSheet(
 
 
 internal fun isTunMtu(value: String): Boolean {
-    return value.toIntInRangeOrNull(VpnDefaults.MTU_MIN..VpnDefaults.MTU_MAX) != null
-}
-
-internal fun isTunVpnDns(value: String): Boolean {
-    return isIpAddress(value.trim())
+    return value.toIntInRangeOrNull(TunDefaults.MTU_MIN..TunDefaults.MTU_MAX) != null
 }
 
 internal fun isTunIpv4Cidr(value: String): Boolean {

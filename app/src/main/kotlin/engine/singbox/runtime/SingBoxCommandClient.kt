@@ -164,11 +164,7 @@ internal class SingBoxCommandClient(
     /**
      * Measure one outbound with husi's custom URL test options.
      *
-     * Forwards to [CommandClient.urlTestWithOptions], which the aar binds to
-     * the same `daemon.StartedService/URLTest` gRPC method the plain urlTest
-     * uses — the options travel as protobuf unknown fields, so both VPN
-     * (process-internal channel) and ROOT (127.0.0.1:9090 gRPC) targets
-     * honour them. The call blocks until the daemon stored the result in its
+     * The call blocks until the daemon stores the result in its
      * URL test history; the group subscription pushes that to the UI. Throws
      * when the measurement fails.
      */

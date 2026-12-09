@@ -28,14 +28,8 @@ import features.selector.expandSelectorMemberReferences
 import app.isManagedSingBoxTag
 import app.managedOutboundGroupSelectorTag
 import app.managedRuleSetChoices
-import app.modes.RunModeBpf2Socks
 import app.modes.RunModeEbpf
-import app.modes.RunModeTproxy
 import app.modes.RunModeTun
-import app.modes.RunModeTun2Socks
-import app.modes.RunModeVpnService
-import app.modes.isRootRunMode
-import app.rootIpv6DataPathEnabled
 import app.withCanonicalManagedTagReferences
 import app.withPrunedDnsServerReferences
 import app.withResolvedSelectorRegexMembers
@@ -43,18 +37,12 @@ import app.withUnavailableManagedRuleSetsDisabled
 import engine.network.toPortOrNull
 import engine.proxy.LocalProxyLoopbackAddress
 import engine.proxy.toLocalProxyOptions
-import engine.proxy.usesFlowMetadata
-import engine.root.RootModeEngine
 import engine.singbox.isNonNegativeSingBoxDuration
-import engine.singbox.plugin.PluginOutboundPlan
-import engine.singbox.plugin.PluginTarget
-import engine.singbox.plugin.compilePluginOutbounds
-import engine.singbox.plugin.pluginTarget
 import engine.singbox.effectiveEbpfDnsMode
 import engine.singbox.EbpfLocalDataPlanes
 import engine.singbox.EbpfSharedDataPlanes
 import engine.singbox.singBoxControlConfig
-import engine.vpn.toTunOptions
+import engine.root.mode.toTunOptions
 import features.resources.SingBoxRuleSetFileFormat
 import features.resources.resourceAutoUpdateIntervalMillis
 import features.resources.runtime.singBoxHostsFiles
@@ -99,43 +87,15 @@ internal object SingBoxConfigCompiler {
         runMode: Int = appState.runMode,
         exposePorts: Boolean = true,
         customResourceFileOverrides: Map<Int, File> = emptyMap(),
-    ): String = compileForRuntime(context, appState, runMode, exposePorts, customResourceFileOverrides).config
-
-    internal data class CompiledSingBoxConfig(
-        val config: String,
-        /** Plugin processes the config's plugin outbounds hand off to; empty without any. */
-        val pluginPlans: List<PluginOutboundPlan>,
-        val pluginTarget: PluginTarget,
-    )
-
-    /**
-     * Compiles the config together with its plugin processes: their ports are
-     * allocated by this compilation, so a start or reload publishes both.
-     */
-    fun compileForRuntime(
-        context: Context,
-        appState: AppState,
-        runMode: Int = appState.runMode,
-        exposePorts: Boolean = true,
-        customResourceFileOverrides: Map<Int, File> = emptyMap(),
-    ): CompiledSingBoxConfig {
+    ): String {
         val generated = generate(context, appState, runMode, exposePorts, customResourceFileOverrides)
         val overridden = applySingBoxConfigOverride(
             generated, appState.enableConfigOverrideScript, appState.configOverrideScript,
         )
-        val root = if (runMode == RunModeTun || runMode == RunModeEbpf) {
-            overridden.withRootInboundSelfBypass(Process.myUid())
-        } else {
-            overridden
-        }
-        // Plugin outbounds are compiled after the script so it can add them like any other outbound.
-        val pluginTarget = context.pluginTarget(runMode)
-        val compiled = compilePluginOutbounds(root, appState.pluginProtocols, pluginTarget)
-        val includeFlowMetadata = exposePorts && appState.usesFlowMetadata(runMode)
-        val runtime = if (includeFlowMetadata) compiled.root.withFlowMetadata(context) else compiled.root
-        val encoded = if (includeFlowMetadata) runtime.toString() else encodeSingBoxJson(runtime)
-        if (!context.skipsBundledCoreConfigCheck(runMode)) SingBoxConfigChecker.check(runtime, encoded)
-        return CompiledSingBoxConfig(encoded, compiled.plans, pluginTarget)
+        val runtime = overridden.withRootInboundSelfBypass(Process.myUid())
+        val encoded = encodeSingBoxJson(runtime)
+        if (!context.skipsBundledCoreConfigCheck()) SingBoxConfigChecker.check(runtime, encoded)
+        return encoded
     }
 
     internal fun generate(
@@ -199,11 +159,7 @@ internal object SingBoxConfigCompiler {
             exposePorts = exposePorts,
             managedRuleSets = managedRuleSets,
             hostsResourcePaths = hostsResourcePaths,
-            rootUidPolicy = if (runMode == RunModeEbpf || runMode == RunModeTun) {
-                context.resolveRootInboundUidPolicy(runtimeState)
-            } else {
-                RootInboundUidPolicy()
-            },
+            rootUidPolicy = context.resolveRootInboundUidPolicy(runtimeState),
         )
     }
 
@@ -251,7 +207,7 @@ internal object SingBoxConfigCompiler {
             )
             .updated("endpoints", compileEndpoints(managedSourceRoot, appState))
             .updated("outbounds", compileOutbounds(managedSourceRoot, appState))
-            .updated("services", compileServices(managedSourceRoot, appState, runMode, exposePorts))
+            .updated("services", compileServices(managedSourceRoot, appState, exposePorts))
 
         runtime = runtime.updated("dns", dnsResult?.dns)
         val availableOutboundTags = sequenceOf(
@@ -351,24 +307,8 @@ private fun compileInbounds(
 
     retained += compileLocalInbound(appState)
     when (runMode) {
-        RunModeVpnService -> if (!appState.enableVpnHevTun) {
-            retained += compileTunInbound(appState, rootMode = false)
-        }
-        RunModeTproxy -> retained += buildJsonObject {
-            put("type", "tproxy")
-            put("tag", APP_ROOT_INBOUND)
-            put("listen", if (appState.rootIpv6DataPathEnabled) "::" else "0.0.0.0")
-            put("listen_port", appState.transparentProxyPort.toPortOrNull() ?: RootModeEngine.DefaultTproxyPort)
-        }
-        RunModeTun2Socks, RunModeBpf2Socks -> retained += buildJsonObject {
-            put("type", "socks")
-            put("tag", APP_ROOT_INBOUND)
-            put("listen", LocalProxyLoopbackAddress)
-            put("listen_port", appState.socks5ProxyPort.toPortOrNull() ?: RootModeEngine.DefaultTun2SocksProxyPort)
-        }
         RunModeTun -> retained += compileTunInbound(
             appState,
-            rootMode = true,
             uidPolicy = rootUidPolicy,
             availableRuleSetTags = availableRuleSetTags,
         )
@@ -473,7 +413,6 @@ private fun compileLocalInbound(appState: AppState): JsonObject {
 
 internal fun compileTunInbound(
     appState: AppState,
-    rootMode: Boolean,
     uidPolicy: RootInboundUidPolicy = RootInboundUidPolicy(),
     availableRuleSetTags: Set<String> = emptySet(),
 ): JsonObject {
@@ -481,28 +420,26 @@ internal fun compileTunInbound(
     return buildJsonObject {
         put("type", "tun")
         put("tag", APP_TUN_INBOUND)
-        if (rootMode) {
-            put("interface_name", SingBoxTunDevice)
-            put("auto_redirect", true)
-            val sharedInterfaces = normalizeTunSharedNetworkInterfaces(appState.tunSharedNetworkInterfaces)
-                .filterNot { it == "lo" }
-            require(sharedInterfaces.all(::isSingBoxSharedNetworkInterface)) {
-                "TUN shared interfaces must be exact interface names"
-            }
-            // lo keeps local OUTPUT enabled; an empty shared list must not capture other ingress.
-            putJsonArray("include_interface") {
-                (listOf("lo") + sharedInterfaces).forEach(::add)
-            }
-            if (uidPolicy.includeUids.isNotEmpty()) {
-                putJsonArray("include_uid") { uidPolicy.includeUids.forEach(::add) }
-            }
-            if (uidPolicy.excludeUids.isNotEmpty()) {
-                putJsonArray("exclude_uid") { uidPolicy.excludeUids.forEach(::add) }
-            }
-            val bypassTags = appState.availableTunBypassRuleSetTags(availableRuleSetTags)
-            if (bypassTags.isNotEmpty()) {
-                putJsonArray("route_exclude_address_set") { bypassTags.forEach(::add) }
-            }
+        put("interface_name", SingBoxTunDevice)
+        put("auto_redirect", true)
+        val sharedInterfaces = normalizeTunSharedNetworkInterfaces(appState.tunSharedNetworkInterfaces)
+            .filterNot { it == "lo" }
+        require(sharedInterfaces.all(::isSingBoxSharedNetworkInterface)) {
+            "TUN shared interfaces must be exact interface names"
+        }
+        // lo keeps local OUTPUT enabled; an empty shared list must not capture other ingress.
+        putJsonArray("include_interface") {
+            (listOf("lo") + sharedInterfaces).forEach(::add)
+        }
+        if (uidPolicy.includeUids.isNotEmpty()) {
+            putJsonArray("include_uid") { uidPolicy.includeUids.forEach(::add) }
+        }
+        if (uidPolicy.excludeUids.isNotEmpty()) {
+            putJsonArray("exclude_uid") { uidPolicy.excludeUids.forEach(::add) }
+        }
+        val bypassTags = appState.availableTunBypassRuleSetTags(availableRuleSetTags)
+        if (bypassTags.isNotEmpty()) {
+            putJsonArray("route_exclude_address_set") { bypassTags.forEach(::add) }
         }
         put("auto_route", true)
         put("mtu", options.mtu)
@@ -513,11 +450,6 @@ internal fun compileTunInbound(
             }
         }
         put("dns_mode", if (appState.enableLocalDns) "hijack" else "disabled")
-        if (appState.enableLocalDns && !rootMode) {
-            putJsonArray("dns_address") {
-                options.dnsServers.forEach(::add)
-            }
-        }
     }
 }
 
@@ -858,7 +790,6 @@ internal fun compileEndpoints(root: JsonObject, appState: AppState): JsonArray {
 private fun compileServices(
     root: JsonObject,
     appState: AppState,
-    runMode: Int,
     exposePorts: Boolean,
 ): JsonArray? {
     val retained = (root["services"] as? JsonArray)
@@ -867,7 +798,7 @@ private fun compileServices(
             (service["type"] as? JsonPrimitive)?.contentOrNull == "api" || service.hasAppTag()
         }
         .toMutableList()
-    if (exposePorts && runMode.isRootRunMode()) {
+    if (exposePorts) {
         val control = appState.singBoxControlConfig()
         retained += buildJsonObject {
             put("type", "api")
@@ -1123,13 +1054,10 @@ private fun JsonArray?.orEmptyObjects(): List<JsonObject> =
 private fun JsonObject.hasAppTag(): Boolean =
     isManagedSingBoxTag((this["tag"] as? JsonPrimitive)?.contentOrNull.orEmpty())
 
-private fun compileExperimental(appState: AppState): JsonObject? {
+private fun compileExperimental(appState: AppState): JsonObject {
     // The FakeIP store only matters while the managed FakeIP server is compiled.
     val storeFakeIp = appState.storeFakeIp && appState.effectiveFakeIpEnabled
     // The cache also retains the ROOT mode and downloaded remote rule sets across restarts.
-    val useCacheFile = appState.runMode.isRootRunMode() || storeFakeIp ||
-        appState.storeDns || appState.enableResourceCoreAutoUpdate
-    if (!useCacheFile) return null
     return buildJsonObject {
         putJsonObject("cache_file") {
             put("enabled", true)
