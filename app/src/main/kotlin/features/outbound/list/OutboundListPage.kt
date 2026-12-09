@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -556,7 +556,7 @@ internal fun OutboundListPage(
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(manualImportMenuHeight),
+                                                        .heightIn(max = manualImportMenuHeight),
                                                 ) {
                                                     DropdownMenuItem(
                                                         text = {
@@ -581,7 +581,7 @@ internal fun OutboundListPage(
                                                     Column(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .weight(1f)
+                                                            .weight(1f, fill = false)
                                                             .verticalScroll(
                                                                 manualImportMenuScrollState,
                                                             ),
