@@ -6,6 +6,7 @@ package engine.singbox.runtime
 import engine.root.dns.withRootDnsMutation
 import android.content.Context
 import app.AppState
+import app.ProjectInfo
 import app.withCanonicalManagedTagReferences
 import app.effects.RuntimeObservation
 import app.effects.SingBoxRuntimeLifecycleTarget
@@ -28,8 +29,6 @@ import features.logs.AndroidAppLogger
 import features.resources.runtime.singBoxResourceFilesDir
 import features.resources.runtime.singBoxResourceFilePaths
 import features.resources.runtime.skipsBundledCoreConfigCheck
-import io.nekohasekai.libbox.Libbox
-import io.nekohasekai.libbox.StatusMessage
 import java.io.File
 import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
@@ -444,7 +443,7 @@ internal class SingBoxRuntimeRepository(
                 updateIfCurrent(listenerGeneration) { current ->
                     current.copy(
                         running = true,
-                        version = SingBoxVersionState(Libbox.version()),
+                        version = SingBoxVersionState(currentClient?.version ?: ProjectInfo.ANDROID_LIB_BOX_LITE_VERSION),
                         // Keep refreshing until this session supplies its proxy snapshot.
                         lastError = "",
                     )
@@ -486,7 +485,7 @@ internal class SingBoxRuntimeRepository(
                 }
             }
 
-            override fun onStatus(status: StatusMessage) {
+            override fun onStatus(status: SingBoxStatusMessage) {
                 val sample = SingBoxTrafficSample(
                     up = status.uplink,
                     down = status.downlink,
