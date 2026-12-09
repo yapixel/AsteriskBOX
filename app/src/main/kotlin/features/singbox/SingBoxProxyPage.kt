@@ -246,9 +246,11 @@ fun SingBoxProxyPage(
     }
     // Plugin outbounds run as core `socks` outbounds; show the protocol they carry.
     val outboundProtocolTypes = remember(
-        appState.outboundGroups, appState.outbounds, appState.selectors, appState.pluginProtocols, runtimeTags, tagsByIdentity,
+        appState.outboundGroups, appState.outbounds, appState.endpoints, appState.selectors, appState.pluginProtocols, runtimeTags, tagsByIdentity,
     ) {
-        val types = appState.outbounds.associate { it.tag to it.type } + appState.selectors.associate { it.tag to it.type }
+        val types = appState.outbounds.associate { it.tag to it.type } +
+            appState.endpoints.associate { it.tag to it.type } +
+            appState.selectors.associate { it.tag to it.type }
         val landings = appState.outboundGroups.associate { it.id to it.landing }
         buildMap {
             appState.outbounds.forEach { outbound ->
