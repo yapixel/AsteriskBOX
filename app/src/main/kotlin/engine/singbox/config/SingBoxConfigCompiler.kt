@@ -1179,12 +1179,18 @@ private fun compileExperimental(appState: AppState): JsonObject? {
     // The cache also retains the ROOT mode and downloaded remote rule sets across restarts.
     val useCacheFile = appState.runMode.isRootRunMode() || storeFakeIp ||
         appState.storeDns || appState.enableResourceCoreAutoUpdate
-    if (!useCacheFile) return null
+    val useUnifiedDelay = appState.connectionTestUnifiedDelay
+    if (!useCacheFile && !useUnifiedDelay) return null
     return buildJsonObject {
-        putJsonObject("cache_file") {
-            put("enabled", true)
-            if (storeFakeIp) put("store_fakeip", true)
-            if (appState.storeDns) put("store_dns", true)
+        if (useCacheFile) {
+            putJsonObject("cache_file") {
+                put("enabled", true)
+                if (storeFakeIp) put("store_fakeip", true)
+                if (appState.storeDns) put("store_dns", true)
+            }
+        }
+        if (useUnifiedDelay) {
+            put("urltest_unified_delay", true)
         }
     }
 }

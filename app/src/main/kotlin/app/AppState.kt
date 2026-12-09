@@ -290,6 +290,7 @@ internal fun AppState.runtimeConfigChangedFrom(previous: AppState): Boolean {
         dnsFakeIpRange != previous.dnsFakeIpRange ||
         storeFakeIp != previous.storeFakeIp ||
         storeDns != previous.storeDns ||
+        connectionTestUnifiedDelay != previous.connectionTestUnifiedDelay ||
         dnsServers != previous.dnsServers ||
         dnsRules != previous.dnsRules
 }
