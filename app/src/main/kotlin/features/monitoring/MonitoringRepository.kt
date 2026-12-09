@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -95,11 +96,8 @@ internal class MonitoringRepository(
 
     val state: StateFlow<MonitoringState> = mutableState.asStateFlow()
     val dns get() = dnsCollector.state
-    val dnsAvailable: Flow<Boolean> = stateStore.state
-        .map { it.runMode to it.proxyRunning }
-        .distinctUntilChanged()
-        .map { (runMode, _) -> singBoxRuntime.usesBundledCore(runMode) }
-        .distinctUntilChanged()
+    // The bundled core's command API has no DNS event stream.
+    val dnsAvailable: Flow<Boolean> = flowOf(false)
 
     init {
         appScope.launch {
