@@ -72,6 +72,8 @@ import kotlinx.coroutines.flow.first
 import ui.feedback.AndroidToastTipNotifier
 import engine.proxy.VpnTetheringRelayManager
 import engine.root.runtime.RootSupervisorController
+import engine.root.runtime.applyTunVpnYield
+import app.modes.RunModeTun
 import engine.stats.SingBoxTrafficStatsNotificationService
 import engine.stats.SingBoxTrafficStatsRuntime
 import engine.stats.toSingBoxTrafficStatsRuntime
@@ -420,6 +422,8 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                 }
             }
             var activeTrafficRuntime: SingBoxTrafficStatsRuntime? = null
+            val tunVpnYieldShell = AndroidRootShellGateway()
+            var tunVpnYield: Boolean? = null
             stateStore.state.collect { state ->
                 val runtime = if (state.proxyRunning) {
                     state.toSingBoxTrafficStatsRuntime()
@@ -435,6 +439,12 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                     vpnTetheringRelayManager.start(state)
                 } else {
                     vpnTetheringRelayManager.stop()
+                }
+
+                val yieldToVpn = state.proxyRunning && state.runMode == RunModeTun
+                if (yieldToVpn != tunVpnYield) {
+                    tunVpnYield = yieldToVpn
+                    tunVpnYieldShell.applyTunVpnYield(yieldToVpn)
                 }
             }
         }
