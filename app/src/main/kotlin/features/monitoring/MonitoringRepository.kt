@@ -5,16 +5,21 @@ package features.monitoring
 
 import android.content.Context
 import android.os.SystemClock
-import app.modes.RunModeVpnService
 import app.modes.isRootRunMode
 import data.AndroidAppStateStore
 import engine.proxy.LocalProxyLoopbackAddress
 import engine.proxy.LocalProxyRuntime
 import engine.proxy.toLocalProxyOptions
+import engine.singbox.runtime.ConnectionRouteKind
 import engine.singbox.runtime.SingBoxConnection
 import engine.singbox.runtime.SingBoxConnectionsState
 import engine.singbox.runtime.SingBoxRuntimeRepository
 import engine.singbox.runtime.connectionCounts
+import engine.singbox.runtime.resolvedConnectionRoute
+import features.home.HomeFlowCityGeoCache
+import features.home.HomeGeoIpCountryIndex
+import features.home.HomeProxyCountryFlow
+import features.home.publicIpv4Prefix24OrNull
 import features.logs.AndroidAppLogger
 import features.monitoring.dns.DnsMonitorCollector
 import features.monitoring.dns.DnsMonitorTarget
@@ -22,6 +27,7 @@ import features.monitoring.network.AddressFamily
 import features.monitoring.network.AndroidNetworkMonitor
 import features.monitoring.network.PublicNetworkProbeClient
 import features.monitoring.network.PublicNetworkProbeMemoryCache
+import features.monitoring.network.PublicNetworkProbeState
 import features.monitoring.network.PublicProbeProxy
 import features.monitoring.network.applyPublicProbeAttempt
 import features.monitoring.network.applyPublicProbeAttempts
@@ -71,6 +77,7 @@ internal class MonitoringRepository(
     private val singBoxRuntime: SingBoxRuntimeRepository,
 ) {
     private val processStatsSource = AndroidProcessStatsSource(context, rootAccess)
+    private val appContext = context.applicationContext
     private val networkMonitor = AndroidNetworkMonitor(context)
     private val publicNetworkProbeClient = PublicNetworkProbeClient(
         proxyProvider = { resolvePublicProbeProxy() },
@@ -83,16 +90,80 @@ internal class MonitoringRepository(
     private var networkPageSessionId: String? = null
     private var publicProbeGeneration = 0L
     private var publicProbeJob: Job? = null
+    private var publicProbeNetworkPageScoped = false
+    private var homeProbeProxyRunning: Boolean? = null
+    private var homeProbeContextKey: String? = null
+    @Volatile
+    private var directSystemNetworkProbe: Boolean = false
+    @Volatile
+    private var connectionDetailsCollected: Boolean = false
+    private var lastPublicProbeCompletedAtMillis: Long = 0L
+    private var previousFlowConnBytes: Map<String, Pair<Long, Long>> = emptyMap()
+    private val previousFlowDirection = HashMap<String, Boolean>(16)
+    private var flowCityLookupJob: Job? = null
+    private var lastFlowCityLookupElapsedMillis: Long = 0L
     private val connectionRefreshMutex = Mutex()
+    private val exitLocationPrefs =
+        context.applicationContext.getSharedPreferences(HomeExitLocationPrefsName, Context.MODE_PRIVATE)
     private val observerCounts = MutableStateFlow<Map<MonitoringIntent, Int>>(emptyMap())
     private val observerRegistry = MonitoringObserverRegistry { counts ->
         observerCounts.value = counts
     }
     private val mutableState = MutableStateFlow(
         MonitoringState(
-            network = MonitoringNetworkSummary(publicProbe = PublicNetworkProbeMemoryCache.read()),
+            network = MonitoringNetworkSummary(publicProbe = restoreInitialPublicProbe()),
         ),
     )
+
+    private fun restoreInitialPublicProbe(): PublicNetworkProbeState {
+        val memory = PublicNetworkProbeMemoryCache.read()
+        val hasMemoryLocation = listOf(memory.ipv4, memory.ipv6, memory.cloudflareIpv4, memory.cloudflareIpv6)
+            .any { it.countryCode.trim().length == 2 }
+        if (hasMemoryLocation) return memory
+        val countryCode = exitLocationPrefs.getString(PrefExitCountryCode, null)?.trim().orEmpty()
+        if (countryCode.length != 2) return memory
+        val city = exitLocationPrefs.getString(PrefExitCity, null)?.trim().orEmpty()
+        val lat = if (exitLocationPrefs.contains(PrefExitLatitude)) {
+            java.lang.Double.longBitsToDouble(exitLocationPrefs.getLong(PrefExitLatitude, 0L))
+        } else {
+            null
+        }
+        val lon = if (exitLocationPrefs.contains(PrefExitLongitude)) {
+            java.lang.Double.longBitsToDouble(exitLocationPrefs.getLong(PrefExitLongitude, 0L))
+        } else {
+            null
+        }
+        return memory.copy(
+            ipv4 = memory.ipv4.copy(
+                countryCode = countryCode,
+                city = city,
+                latitude = lat,
+                longitude = lon,
+            ),
+        ).also(PublicNetworkProbeMemoryCache::write)
+    }
+
+    private fun persistExitLocation(probe: PublicNetworkProbeState) {
+        val candidate = listOf(probe.ipv4, probe.ipv6, probe.cloudflareIpv4, probe.cloudflareIpv6)
+            .firstOrNull { it.countryCode.trim().length == 2 } ?: return
+        val editor = exitLocationPrefs.edit()
+            .putString(PrefExitCountryCode, candidate.countryCode.trim())
+        val city = candidate.city.trim()
+        if (city.isNotEmpty()) {
+            editor.putString(PrefExitCity, city)
+        } else {
+            editor.remove(PrefExitCity)
+        }
+        val lat = candidate.latitude
+        val lon = candidate.longitude
+        if (lat != null && lon != null) {
+            editor.putLong(PrefExitLatitude, java.lang.Double.doubleToRawLongBits(lat))
+            editor.putLong(PrefExitLongitude, java.lang.Double.doubleToRawLongBits(lon))
+        } else {
+            editor.remove(PrefExitLatitude).remove(PrefExitLongitude)
+        }
+        editor.apply()
+    }
 
     val state: StateFlow<MonitoringState> = mutableState.asStateFlow()
     val dns get() = dnsCollector.state
@@ -180,6 +251,9 @@ internal class MonitoringRepository(
             networkPageSessionId = pageSessionId
         }
         observerRegistry.acquire(intent)
+        if (intent == MonitoringIntent.Home) {
+            refreshHomePublicIpv4()
+        }
         return MonitoringObservation {
             observerRegistry.release(intent)
         }
@@ -188,12 +262,45 @@ internal class MonitoringRepository(
     suspend fun probeProxyEntry(hosts: List<String>, family: AddressFamily?) = networkMonitor.probeProxyEntry(hosts, family)
 
     fun refreshPublicNetworkProbe(family: AddressFamily? = null) {
-        if (!networkPageWasVisible) return
         startPublicNetworkProbe(family)
     }
 
+    fun refreshHomeExitProbe(contextKey: String, useDirectSystemNetwork: Boolean = false) {
+        val routeChanged = useDirectSystemNetwork != directSystemNetworkProbe
+        directSystemNetworkProbe = useDirectSystemNetwork
+        val proxyRunning = stateStore.state.value.proxyRunning
+        val probe = mutableState.value.network.publicProbe
+        val lastCompletedAt = lastPublicProbeCompletedAtMillis
+        val age = System.currentTimeMillis() - lastCompletedAt
+        val fresh = lastCompletedAt > 0L && age in 0 until HomePublicProbeMinIntervalMillis
+        if (proxyRunning == homeProbeProxyRunning && !routeChanged) {
+            if (homeProbeContextKey == null && (probe.refreshing || fresh)) {
+                homeProbeContextKey = contextKey
+                return
+            }
+            if (contextKey == homeProbeContextKey && (probe.refreshing || fresh)) return
+        }
+        homeProbeProxyRunning = proxyRunning
+        homeProbeContextKey = contextKey
+        startPublicNetworkProbe(AddressFamily.Ipv4, networkPageScoped = false)
+    }
+
+    // Home only shows the public IPv4. Re-entering Home (tab switch, foreground) reuses a recent
+    // result instead of contacting the third-party probe endpoints again; a proxy start/stop changes
+    // the egress address, so it invalidates the cached value.
+    private fun refreshHomePublicIpv4() {
+        val proxyRunning = stateStore.state.value.proxyRunning
+        val probe = mutableState.value.network.publicProbe
+        // Throttle on the last completed attempt (success or failure) so an unreachable endpoint isn't hammered.
+        val lastCompletedAt = lastPublicProbeCompletedAtMillis
+        val age = System.currentTimeMillis() - lastCompletedAt
+        val fresh = lastCompletedAt > 0L && age in 0 until HomePublicProbeMinIntervalMillis
+        if (probe.refreshing || (fresh && proxyRunning == homeProbeProxyRunning)) return
+        homeProbeProxyRunning = proxyRunning
+        startPublicNetworkProbe(AddressFamily.Ipv4, networkPageScoped = false)
+    }
+
     fun refreshNetworkStatus() {
-        if (!networkPageWasVisible) return
         refreshLocalNetworkSnapshot()
         startPublicNetworkProbe()
     }
@@ -260,7 +367,7 @@ internal class MonitoringRepository(
                 }
             } else {
                 val reading = processStatsSource.read(appState)
-                val isVpnMode = appState.runMode == RunModeVpnService
+                val isVpnMode = !appState.runMode.isRootRunMode()
                 val baseline = previousProcessSnapshot.takeIf {
                     previousProcessSource == reading?.source
                 }
@@ -322,6 +429,13 @@ internal class MonitoringRepository(
                         ),
                     )
                 }
+                val nextDelayMillis = if (baseline == null && reading != null) {
+                    minOf(intervalMillis, InitialCpuSampleGapMillis)
+                } else {
+                    intervalMillis
+                }
+                delay(nextDelayMillis.milliseconds)
+                continue
             }
             delay(intervalMillis.milliseconds)
         }
@@ -340,7 +454,8 @@ internal class MonitoringRepository(
                     )
                 }
             } else if (appState.runMode.isRootRunMode()) {
-                val memoryBytes = singBoxRuntime.refreshMemoryNow(appState)
+                val statusMemoryBytes = singBoxRuntime.state.value.memory.inUseBytes.takeIf { it > 0L }
+                val memoryBytes = singBoxRuntime.refreshMemoryNow(appState) ?: statusMemoryBytes
                 val memoryLimitBytes = singBoxRuntime.state.value.memory.osLimitBytes.takeIf { it > 0L }
                 mutableState.update { current ->
                     val latestAppState = stateStore.state.value
@@ -353,6 +468,10 @@ internal class MonitoringRepository(
                             memoryLimitBytes = memoryLimitBytes ?: current.resource.memoryLimitBytes,
                         ),
                     )
+                }
+                if (mutableState.value.resource.memoryBytes == null) {
+                    delay(minOf(intervalMillis, FastInitialRetryMillis).milliseconds)
+                    continue
                 }
             }
             delay(intervalMillis.milliseconds)
@@ -422,8 +541,12 @@ internal class MonitoringRepository(
         includeDetails: Boolean,
     ) {
         while (currentCoroutineContext().isActive) {
+            connectionDetailsCollected = includeDetails
             refreshConnections(includeDetails)
-            delay(intervalMillis.milliseconds)
+            val appState = stateStore.state.value
+            val needsFastRetry = appState.proxyRunning && mutableState.value.connections.activeCount == null
+            val nextDelay = if (needsFastRetry) minOf(intervalMillis, FastInitialRetryMillis) else intervalMillis
+            delay(nextDelay.milliseconds)
         }
     }
 
@@ -451,14 +574,17 @@ internal class MonitoringRepository(
             }
         }
         if (!includeDetails) {
-            singBoxRuntime.getConnectionCounts(appState)
-                .onSuccess { counts ->
+            singBoxRuntime.getConnections(appState)
+                .onSuccess { snapshot ->
+                    val counts = snapshot.connections.connectionCounts()
+                    val proxyFlows = computeProxyCountryFlows(snapshot.connections)
                     mutableState.update { current ->
                         current.copy(
                             connections = MonitoringConnectionsSummary(
                                 activeCount = counts.activeCount,
                                 directCount = counts.directCount,
                                 proxyCount = counts.proxyCount,
+                                proxyFlows = proxyFlows,
                                 status = ConnectionMonitorStatus.Available,
                             ),
                         )
@@ -482,6 +608,7 @@ internal class MonitoringRepository(
         singBoxRuntime.getConnections(appState)
             .onSuccess { snapshot ->
                 val counts = snapshot.connections.connectionCounts()
+                val proxyFlows = computeProxyCountryFlows(snapshot.connections)
                 mutableState.update { current ->
                     val detailSnapshot = deriveConnectionRates(
                         previous = current.connections.snapshot.takeIf { it.updatedAtMillis > 0L },
@@ -492,6 +619,7 @@ internal class MonitoringRepository(
                             activeCount = counts.activeCount,
                             directCount = counts.directCount,
                             proxyCount = counts.proxyCount,
+                            proxyFlows = proxyFlows,
                             uploadBytesPerSecond = detailSnapshot.connections
                                 .sumKnownRates(SingBoxConnection::uploadBytesPerSecond),
                             downloadBytesPerSecond = detailSnapshot.connections
@@ -549,6 +677,8 @@ internal class MonitoringRepository(
             }
         } else if (!visible && networkPageWasVisible) {
             networkPageWasVisible = false
+            // Leaving the network page must not cancel a probe the home dashboard is waiting on.
+            if (!publicProbeNetworkPageScoped) return
             publicProbeGeneration += 1L
             publicProbeJob?.cancel()
             publicProbeJob = null
@@ -569,7 +699,8 @@ internal class MonitoringRepository(
         }
     }
 
-    private fun startPublicNetworkProbe(family: AddressFamily? = null) {
+    private fun startPublicNetworkProbe(family: AddressFamily? = null, networkPageScoped: Boolean = true) {
+        publicProbeNetworkPageScoped = networkPageScoped
         publicProbeGeneration += 1L
         val generation = publicProbeGeneration
         publicProbeJob?.cancel()
@@ -584,10 +715,10 @@ internal class MonitoringRepository(
         }
         publicProbeJob = appScope.launch {
             try {
-                if (generation != publicProbeGeneration || !networkPageWasVisible) return@launch
+                if (generation != publicProbeGeneration) return@launch
                 val batch = if (family == null) publicNetworkProbeClient.probe() else null
                 val single = family?.let { selected -> publicNetworkProbeClient.probe(selected) }
-                if (generation != publicProbeGeneration || !networkPageWasVisible) return@launch
+                if (generation != publicProbeGeneration) return@launch
                 mutableState.update { current ->
                     val next = current.copy(
                         network = current.network.copy(
@@ -603,12 +734,14 @@ internal class MonitoringRepository(
                         ),
                     )
                     PublicNetworkProbeMemoryCache.write(next.network.publicProbe)
+                    persistExitLocation(next.network.publicProbe)
                     next
                 }
             } catch (error: CancellationException) {
                 throw error
             } finally {
-                if (generation == publicProbeGeneration && networkPageWasVisible) {
+                if (generation == publicProbeGeneration) {
+                    lastPublicProbeCompletedAtMillis = System.currentTimeMillis()
                     mutableState.update { current ->
                         current.copy(
                             network = current.network.copy(
@@ -623,8 +756,10 @@ internal class MonitoringRepository(
 
     private fun resolvePublicProbeProxy(): PublicProbeProxy? {
         val appState = stateStore.state.value
-        // The control runtime can remain connected while the proxy service is stopped.
-        if (!appState.proxyRunning) return null
+        // The control runtime can remain connected while the proxy service is stopped, and
+        // when a system VPN owns the device exit (bypass or non-overridden VPN), probing
+        // directly via the default system network reflects the actual VPN exit IP.
+        if (!appState.proxyRunning || directSystemNetworkProbe) return null
         val runtimeOptions = LocalProxyRuntime.current()
         val options = runtimeOptions ?: appState.toLocalProxyOptions()
         val host = options.listenAddress.takeIf { it != "0.0.0.0" } ?: LocalProxyLoopbackAddress
@@ -641,6 +776,124 @@ internal class MonitoringRepository(
             password = options.password,
             proxyAuthorization = authHeader,
         )
+    }
+
+    private suspend fun computeProxyCountryFlows(
+        connections: List<SingBoxConnection>,
+    ): List<HomeProxyCountryFlow> {
+        if (connections.isEmpty()) {
+            previousFlowConnBytes = emptyMap()
+            previousFlowDirection.clear()
+            return emptyList()
+        }
+        val geoTable = HomeGeoIpCountryIndex.peekCached()
+            ?: runCatching { HomeGeoIpCountryIndex.load(appContext) }.getOrNull()
+            ?: return emptyList()
+
+        class FlowAccumulator(
+            val countryCode: String,
+            var city: String?,
+            var lat: Float?,
+            var lon: Float?,
+            var count: Int = 0,
+            var deltaUp: Long = 0L,
+            var deltaDown: Long = 0L,
+            var totalUp: Long = 0L,
+            var totalDown: Long = 0L,
+        )
+
+        val buckets = HashMap<String, FlowAccumulator>(12)
+        val nextConnBytes = HashMap<String, Pair<Long, Long>>(connections.size)
+        val pendingCityPrefixes = LinkedHashMap<String, String>(8)
+
+        for (connection in connections) {
+            if (connection.resolvedConnectionRoute() != ConnectionRouteKind.Proxy) continue
+            val rawIp = connection.destinationIp
+            val prefix24 = if (rawIp.isNotEmpty()) publicIpv4Prefix24OrNull(rawIp) else null
+            val cachedCity = prefix24?.let { HomeFlowCityGeoCache.peek(it) }
+            val iso = cachedCity?.countryCode
+                ?: geoTable.lookupConnectionDestination(rawIp, connection.destinationAddress)
+                ?: continue
+            if (prefix24 != null && cachedCity == null && pendingCityPrefixes.size < MaxHomeProxyCountryFlows) {
+                if (HomeFlowCityGeoCache.shouldQuery(prefix24)) {
+                    pendingCityPrefixes.putIfAbsent(prefix24, rawIp)
+                }
+            }
+            val cityName = cachedCity?.city
+            val lat = cachedCity?.latitude
+            val lon = cachedCity?.longitude
+            val bucketKey = when {
+                !cityName.isNullOrBlank() -> "$iso:$cityName"
+                lat != null && lon != null -> "$iso:${(lat * 2f).toInt()},${(lon * 2f).toInt()}"
+                else -> iso
+            }
+            val prev = previousFlowConnBytes[connection.id]
+            val dUp = if (prev != null) (connection.uploadBytes - prev.first).coerceAtLeast(0L) else 0L
+            val dDown = if (prev != null) (connection.downloadBytes - prev.second).coerceAtLeast(0L) else 0L
+            nextConnBytes[connection.id] = connection.uploadBytes to connection.downloadBytes
+
+            val acc = buckets.getOrPut(bucketKey) {
+                FlowAccumulator(countryCode = iso, city = cityName, lat = lat, lon = lon)
+            }
+            acc.count += 1
+            acc.deltaUp += dUp
+            acc.deltaDown += dDown
+            acc.totalUp += connection.uploadBytes
+            acc.totalDown += connection.downloadBytes
+            if (acc.city == null && cityName != null) acc.city = cityName
+            if (acc.lat == null && lat != null && lon != null) {
+                acc.lat = lat
+                acc.lon = lon
+            }
+        }
+        previousFlowConnBytes = nextConnBytes
+
+        if (pendingCityPrefixes.isNotEmpty() && !directSystemNetworkProbe) {
+            scheduleFlowCityLookup(pendingCityPrefixes)
+        }
+        if (buckets.isEmpty()) return emptyList()
+
+        val sorted = buckets.entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, FlowAccumulator>> { it.value.count }
+                    .thenByDescending { it.value.deltaUp + it.value.deltaDown }
+                    .thenBy { it.key },
+            )
+            .take(MaxHomeProxyCountryFlows)
+        val maxCount = sorted.first().value.count.coerceAtLeast(1).toFloat()
+        val flows = sorted.map { (key, acc) ->
+            val outboundDominant = when {
+                acc.deltaUp > 0L || acc.deltaDown > 0L -> acc.deltaUp >= acc.deltaDown
+                else -> previousFlowDirection[key] ?: (acc.totalUp >= acc.totalDown)
+            }
+            previousFlowDirection[key] = outboundDominant
+            HomeProxyCountryFlow(
+                countryCode = acc.countryCode,
+                connectionCount = acc.count,
+                weight = (acc.count / maxCount).coerceIn(0.35f, 1f),
+                city = acc.city,
+                latitude = acc.lat,
+                longitude = acc.lon,
+                outboundDominant = outboundDominant,
+            )
+        }
+        previousFlowDirection.keys.retainAll(sorted.mapTo(HashSet<String>()) { it.key })
+        return flows
+    }
+
+    private fun scheduleFlowCityLookup(pendingPrefixes: Map<String, String>) {
+        val now = SystemClock.elapsedRealtime()
+        if (flowCityLookupJob?.isActive == true) return
+        if (now - lastFlowCityLookupElapsedMillis < FlowCityLookupCooldownMillis) return
+        lastFlowCityLookupElapsedMillis = now
+        val snapshot = HashMap(pendingPrefixes)
+        flowCityLookupJob = appScope.launch {
+            val proxy = resolvePublicProbeProxy()
+            val updated = HomeFlowCityGeoCache.fetchBatch(snapshot, proxy, appContext)
+            if (updated && stateStore.state.value.proxyRunning) {
+                refreshConnections(includeDetails = connectionDetailsCollected)
+            }
+        }
     }
 }
 
@@ -659,5 +912,15 @@ private fun List<SingBoxConnection>.sumKnownRates(selector: (SingBoxConnection) 
     }
 }
 
+private const val HomePublicProbeMinIntervalMillis = 5L * 60L * 1_000L
 private const val MemoryMonitoringIntervalMillis = 3_000L
+private const val InitialCpuSampleGapMillis = 250L
+private const val FastInitialRetryMillis = 300L
+private const val HomeExitLocationPrefsName = "home_exit_location_cache"
+private const val PrefExitCountryCode = "country_code"
+private const val PrefExitCity = "city"
+private const val PrefExitLatitude = "latitude_bits"
+private const val PrefExitLongitude = "longitude_bits"
+private const val MaxHomeProxyCountryFlows = 8
+private const val FlowCityLookupCooldownMillis = 4_000L
 private const val LogTag = "MonitoringRepository"

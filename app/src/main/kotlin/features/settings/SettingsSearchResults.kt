@@ -3,7 +3,6 @@
 
 package features.settings
 
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -48,9 +47,6 @@ internal fun personalizationSearchTerms(
     stringResource(R.string.settings_navigation_bar_style),
     stringResource(R.string.option_nav_bar_classic),
     stringResource(R.string.option_nav_bar_compact),
-    stringResource(R.string.settings_main_switch_location),
-    stringResource(R.string.option_main_switch_navigation_bar),
-    stringResource(R.string.option_main_switch_home_card),
     stringResource(R.string.settings_auto_hide_navigation_bar),
     stringResource(R.string.settings_auto_hide_navigation_bar_summary),
 ) + colorModeOptions + keyColorOptions + chartStyleOptions
@@ -58,6 +54,7 @@ internal fun personalizationSearchTerms(
 @Composable
 internal fun settingsTopLevelSearchItems(
     showEbpfOptions: Boolean,
+    showTunOptions: Boolean,
     ebpfLocalDataPlane: String,
     ebpfLocalDnsMode: String,
     enableLocalDns: Boolean,
@@ -194,37 +191,11 @@ internal fun settingsTopLevelSearchItems(
             value = optionValue(runModeOptions, selectedRunModeIndex),
             optionText = runModeOptions,
         ),
-        SettingsSearchItem(SettingsSectionId.Vpn, stringResource(R.string.settings_local_proxy), localProxySummary),
-        SettingsSearchItem(
-            SettingsSectionId.Vpn,
-            stringResource(R.string.settings_start_on_boot),
-            stringResource(R.string.settings_auto_connect_summary),
-        ),
-        SettingsSearchItem(
-            SettingsSectionId.Vpn,
-            stringResource(R.string.settings_traffic_stats_notification),
-            stringResource(R.string.settings_traffic_stats_notification_summary),
-        ),
-        SettingsSearchItem(
-            SettingsSectionId.Vpn,
-            stringResource(R.string.settings_vpn_bypass_private_addresses),
-            stringResource(R.string.settings_vpn_bypass_private_addresses_summary),
-        ),
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            SettingsSearchItem(
-                SettingsSectionId.Vpn,
-                stringResource(R.string.settings_vpn_append_http_proxy),
-                stringResource(R.string.settings_vpn_append_http_proxy_summary),
-            )
+        if (showTunOptions) {
+            SettingsSearchItem(SettingsSectionId.Tproxy, stringResource(R.string.settings_tun), tunSummary)
         } else {
             null
         },
-        SettingsSearchItem(
-            SettingsSectionId.Vpn,
-            stringResource(R.string.settings_vpn_hev_tun),
-            stringResource(R.string.settings_vpn_hev_tun_summary),
-        ),
-        SettingsSearchItem(SettingsSectionId.Vpn, stringResource(R.string.settings_tun), tunSummary),
         SettingsSearchItem(
             SettingsSectionId.Tproxy,
             stringResource(R.string.settings_start_on_boot),
@@ -368,6 +339,7 @@ internal fun SettingsNestedSearchResults(
 @Composable
 internal fun settingsNestedSearchEntries(
     showEbpfOptions: Boolean,
+    showTunOptions: Boolean,
     useTunSharedNetwork: Boolean,
     onOpenDns: () -> Unit,
     onOpenSniffer: () -> Unit,
@@ -418,10 +390,10 @@ internal fun settingsNestedSearchEntries(
     )
     val tunItems = listOf(
         stringResource(R.string.settings_tun_mtu),
-        stringResource(R.string.settings_tun_vpn_dns),
         stringResource(R.string.settings_tun_ipv4_cidr),
         stringResource(R.string.settings_tun_ipv6_cidr),
     )
+
     val externalItems = if (useTunSharedNetwork) {
         listOf(
             stringResource(R.string.settings_tun_shared_network_input),
@@ -452,7 +424,7 @@ internal fun settingsNestedSearchEntries(
         dnsItems.forEach { add(SettingsSearchEntry(it, dns, Icons.Rounded.Dns, IconAccent.MaskBlueVariant, onOpenDns)) }
         snifferItems.forEach { add(SettingsSearchEntry(it, sniffer, Icons.Rounded.TravelExplore, IconAccent.MaskGreen, onOpenSniffer)) }
         localProxyItems.forEach { add(SettingsSearchEntry(it, localProxy, Icons.Rounded.Router, IconAccent.MaskBlue, onOpenLocalProxy)) }
-        tunItems.forEach { add(SettingsSearchEntry(it, tun, Icons.Rounded.SettingsInputComponent, IconAccent.MaskBlueVariant, onOpenTun)) }
+        if (showTunOptions) tunItems.forEach { add(SettingsSearchEntry(it, tun, Icons.Rounded.SettingsInputComponent, IconAccent.MaskBlueVariant, onOpenTun)) }
         externalItems.forEach { add(SettingsSearchEntry(it, externalInterfaces, Icons.Rounded.Cable, IconAccent.MaskGrey, onOpenExternalInterfaces)) }
         add(SettingsSearchEntry(serviceControl, serviceControl, Icons.Rounded.PowerSettingsNew, IconAccent.MaskPink, onOpenServiceControl))
         if (!useTunSharedNetwork) {

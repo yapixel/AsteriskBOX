@@ -6,6 +6,7 @@ package features.monitoring
 import engine.singbox.runtime.SingBoxConnectionsState
 import engine.singbox.runtime.SingBoxTrafficSample
 import engine.singbox.runtime.connectionCounts
+import features.home.HomeProxyCountryFlow
 import features.monitoring.dns.DnsRecord
 import features.monitoring.resource.ProcessStatsSample
 import features.monitoring.resource.ProcessStatsSourceKind
@@ -49,6 +50,7 @@ internal data class MonitoringConnectionsSummary(
     val activeCount: Int? = null,
     val directCount: Int? = null,
     val proxyCount: Int? = null,
+    val proxyFlows: List<HomeProxyCountryFlow> = emptyList(),
     val uploadBytesPerSecond: Long? = null,
     val downloadBytesPerSecond: Long? = null,
     val sessionUploadBytes: Long? = null,

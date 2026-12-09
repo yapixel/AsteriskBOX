@@ -98,19 +98,19 @@ internal class VpnTetheringRelayManager(
     }
 
     private fun writeActiveVpn(iface: String) {
-        runCatching {
+        val _ = runCatching {
             File(context.filesDir, ActiveVpnFileName).writeText(iface.trim())
         }
     }
 
     private fun writeActiveVpnDns(dns: String) {
-        runCatching {
+        val _ = runCatching {
             File(context.filesDir, ActiveVpnDnsFileName).writeText(dns.trim())
         }
     }
 
     private fun clearActiveVpn() {
-        runCatching {
+        val _ = runCatching {
             File(context.filesDir, ActiveVpnFileName).delete()
             File(context.filesDir, ActiveVpnDnsFileName).delete()
         }
@@ -127,7 +127,7 @@ internal class VpnTetheringRelayManager(
 
     private fun writeActiveTether(interfaces: List<String>) {
         val names = interfaces.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        runCatching {
+        val _ = runCatching {
             File(context.filesDir, ActiveTetherFileName).writeText(names.joinToString(" "))
         }
     }
@@ -225,7 +225,7 @@ internal class VpnTetheringRelayManager(
     private fun notifyDaemonWakeup() {
         if (!isDaemonRunning) return
         scope?.launch {
-            runCatching {
+            val _ = runCatching {
                 rootAccess.exec("pkill -USR1 -f $ScriptFileName 2>/dev/null")
             }
         }

@@ -80,7 +80,7 @@ internal class SingBoxCommandClient(
     private val connectionsLock = Any()
     private val connectionMap = linkedMapOf<String, MutableConnection>()
 
-    var version: String = ProjectInfo.ANDROID_LIB_BOX_LITE_VERSION
+    var version: String = ProjectInfo.SING_BOX_VERSION
         private set
 
     @JvmOverloads
@@ -708,6 +708,7 @@ internal class SingBoxCommandClient(
                     inboundType = conn.inboundType,
                     sourceAddress = conn.source,
                     destinationAddress = formatDisplayDestination(conn.destination, conn.domain),
+                    destinationIp = features.home.extractHostPart(conn.destination),
                     process = conn.process,
                     processPath = conn.processPath,
                     uid = conn.uid,

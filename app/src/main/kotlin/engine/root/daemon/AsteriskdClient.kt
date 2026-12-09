@@ -53,6 +53,11 @@ internal class AsteriskdClient(
     }
 
     fun observeStatus(executablePath: String): Flow<AsteriskdSnapshot> = channelFlow {
+        // Reclaim orphaned watch processes left behind by app force-stops or APK updates so
+        // they cannot exhaust asteriskd's 16-client control socket table.
+        val _ = runCatching {
+            shell.exec("pkill -f '[l]ibasteriskd.so watch$' 2>/dev/null || true", ShellExecOptions(logFailure = false))
+        }
         var retryIndex = 0
         while (isActive) {
             val stream = StatusWatchStream { snapshot -> trySend(snapshot) }
