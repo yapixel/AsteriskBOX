@@ -101,6 +101,7 @@ import engine.singbox.config.validateSingBoxRuntimeConfiguration
 import engine.singbox.isSingBoxDurationNotGreaterThan
 import features.logs.FailureLogContext
 import features.logs.reportFailure
+import features.singbox.displaySingBoxProtocolName
 import features.settings.SettingsActionRow
 import features.settings.SettingsDropdownRow
 import features.settings.SettingsSwitchRow
@@ -151,6 +152,7 @@ internal fun SelectorManagementPage(padding: PaddingValues) {
     val directLabel = stringResource(R.string.routing_direct)
     val selectorTypeLabel = stringResource(R.string.selector_type_selector)
     val urlTestTypeLabel = stringResource(R.string.selector_type_urltest)
+    val failoverLabel = stringResource(R.string.selector_type_failover)
     val managedGroups = remember(appState.outboundGroups, appState.outbounds, normalizedQuery) {
         appState.outboundGroups.filter { group ->
             normalizedQuery.isEmpty() ||
@@ -167,6 +169,7 @@ internal fun SelectorManagementPage(padding: PaddingValues) {
         directLabel,
         selectorTypeLabel,
         urlTestTypeLabel,
+        failoverLabel,
     ) {
         appState.selectors.filter { selector ->
             val typeLabel = if (selector.type == SingBoxSelectorTypeUrlTest) {
@@ -177,6 +180,7 @@ internal fun SelectorManagementPage(padding: PaddingValues) {
             normalizedQuery.isEmpty() ||
                 selector.remarks.contains(normalizedQuery, ignoreCase = true) ||
                 typeLabel.contains(normalizedQuery, ignoreCase = true) ||
+                (selector.isFailover && failoverLabel.contains(normalizedQuery, ignoreCase = true)) ||
                 (
                     selector.type == SingBoxSelectorTypeUrlTest &&
                         selector.url.contains(normalizedQuery, ignoreCase = true)
@@ -474,15 +478,17 @@ private fun CustomSelectorCard(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val isUrlTest = selector.type == SingBoxSelectorTypeUrlTest
     val memberCount = selectorCardMemberCount(state, selector)
     SelectorCard(
         modifier = modifier,
         title = selector.remarks,
         badges = listOf(
             stringResource(
-                if (isUrlTest) R.string.selector_type_urltest
-                else R.string.selector_type_selector,
+                when {
+                    selector.isFailover -> R.string.selector_type_failover
+                    selector.type == SingBoxSelectorTypeUrlTest -> R.string.selector_type_urltest
+                    else -> R.string.selector_type_selector
+                },
             ),
         ),
         memberCount = memberCount,
@@ -681,6 +687,7 @@ private data class SelectorTargetUi(
     val tag: String,
     val label: String,
     val groupName: String? = null,
+    val protocolType: String? = null,
     val kind: SelectorTargetKind,
 )
 
@@ -688,6 +695,7 @@ private enum class SelectorTargetKind {
     Group,
     Selector,
     UrlTest,
+    Failover,
     Outbound,
     Endpoint,
     Direct,
@@ -767,8 +775,14 @@ internal fun SelectorEditorScaffold(
             selectorId = targetSelectorId,
         )
     }
-    val targets = remember(targetChoices, selector?.outbounds) {
-        val available = buildSelectorTargets(targetChoices)
+    val protocolTypesByTag = remember(state.outbounds, state.endpoints) {
+        buildMap {
+            state.outbounds.forEach { outbound -> put(outbound.tag, outbound.type) }
+            state.endpoints.forEach { endpoint -> put(endpoint.tag, endpoint.type) }
+        }
+    }
+    val targets = remember(targetChoices, selector?.outbounds, protocolTypesByTag) {
+        val available = buildSelectorTargets(targetChoices, protocolTypesByTag)
         available + selector?.outbounds
             .orEmpty()
             .filterNot { member -> available.any { target -> target.tag == member } }
@@ -783,7 +797,11 @@ internal fun SelectorEditorScaffold(
     val targetsByTag = remember(targets) { targets.associateBy(SelectorTargetUi::tag) }
     val searchResult = remember(targets, query, regexEnabled, nodesOnly) {
         filterSelectorTargets(
-            targets = targets.filter { !nodesOnly || it.kind == SelectorTargetKind.Outbound }.map { target ->
+            targets = targets.filter {
+                !nodesOnly ||
+                    it.kind == SelectorTargetKind.Outbound ||
+                    it.kind == SelectorTargetKind.Endpoint
+            }.map { target ->
                 SelectorTargetSearchCandidate(
                     tag = target.tag,
                     label = target.label,
@@ -897,10 +915,7 @@ internal fun SelectorEditorScaffold(
             stringResource(R.string.selector_type_selector),
             SingBoxSelectorTypeSelector,
         ),
-        singBoxOptionLabel(
-            stringResource(R.string.selector_type_urltest),
-            SingBoxSelectorTypeUrlTest,
-        ),
+        stringResource(if (draft.isFailover) R.string.selector_type_failover else R.string.selector_type_urltest),
     )
     val selectionOptionsMotion = AsteriskMotion.fastEffects<Float>()
     val memberFadeIn = AsteriskMotion.contentFade()
@@ -1607,7 +1622,10 @@ private fun SelectorMatchedMemberRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Router, contentDescription = null)
+            Icon(
+                if (target.kind == SelectorTargetKind.Endpoint) Icons.Rounded.VpnLock else Icons.Rounded.Router,
+                contentDescription = null,
+            )
             Text(
                 text = target.displayLabel().ifBlank { target.tag },
                 style = MaterialTheme.typography.bodyLarge,
@@ -1659,7 +1677,7 @@ private fun SelectorTargetRow(
                 when (target.kind) {
                     SelectorTargetKind.Group -> Icons.Rounded.Folder
                     SelectorTargetKind.Selector -> Icons.Rounded.Tune
-                    SelectorTargetKind.UrlTest -> Icons.Rounded.Speed
+                    SelectorTargetKind.UrlTest, SelectorTargetKind.Failover -> Icons.Rounded.Speed
                     SelectorTargetKind.Outbound -> Icons.Rounded.Router
                     SelectorTargetKind.Endpoint -> Icons.Rounded.VpnLock
                     SelectorTargetKind.Direct -> Icons.Rounded.Public
@@ -1679,21 +1697,29 @@ private fun SelectorTargetRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val kindLabel = stringResource(
+                    when (target.kind) {
+                        SelectorTargetKind.Group -> R.string.selector_target_group
+                        SelectorTargetKind.Selector -> R.string.selector_type_selector
+                        SelectorTargetKind.UrlTest -> R.string.selector_type_urltest
+                        SelectorTargetKind.Failover -> R.string.selector_type_failover
+                        SelectorTargetKind.Outbound -> R.string.selector_target_outbound
+                        SelectorTargetKind.Endpoint -> R.string.selector_target_endpoint
+                        SelectorTargetKind.Direct -> R.string.selector_target_direct
+                        SelectorTargetKind.GlobalSelector -> R.string.selector_type_selector
+                        SelectorTargetKind.Unavailable -> R.string.selector_target_unavailable
+                    },
+                )
+                val subtitle = target.protocolType
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { protocol -> "$kindLabel · ${protocol.displaySingBoxProtocolName()}" }
+                    ?: kindLabel
                 Text(
-                    stringResource(
-                        when (target.kind) {
-                            SelectorTargetKind.Group -> R.string.selector_target_group
-                            SelectorTargetKind.Selector -> R.string.selector_type_selector
-                            SelectorTargetKind.UrlTest -> R.string.selector_type_urltest
-                            SelectorTargetKind.Outbound -> R.string.selector_target_outbound
-                            SelectorTargetKind.Endpoint -> R.string.selector_target_endpoint
-                            SelectorTargetKind.Direct -> R.string.selector_target_direct
-                            SelectorTargetKind.GlobalSelector -> R.string.selector_type_selector
-                            SelectorTargetKind.Unavailable -> R.string.selector_target_unavailable
-                        },
-                    ),
+                    subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Checkbox(
@@ -1707,15 +1733,17 @@ private fun SelectorTargetRow(
 
 private fun buildSelectorTargets(
     choices: List<ManagedOutboundChoice>,
+    protocolTypesByTag: Map<String, String>,
 ): List<SelectorTargetUi> = choices.map { choice ->
     SelectorTargetUi(
         tag = choice.tag,
         label = choice.label,
         groupName = choice.groupName,
+        protocolType = protocolTypesByTag[choice.tag],
         kind = when (choice.kind) {
             ManagedOutboundChoiceKind.Group -> SelectorTargetKind.Group
             ManagedOutboundChoiceKind.Selector -> SelectorTargetKind.Selector
-            ManagedOutboundChoiceKind.UrlTest -> SelectorTargetKind.UrlTest
+            ManagedOutboundChoiceKind.UrlTest -> if (choice.isFailover) SelectorTargetKind.Failover else SelectorTargetKind.UrlTest
             ManagedOutboundChoiceKind.Outbound -> SelectorTargetKind.Outbound
             ManagedOutboundChoiceKind.Endpoint -> SelectorTargetKind.Endpoint
             ManagedOutboundChoiceKind.Direct -> SelectorTargetKind.Direct
