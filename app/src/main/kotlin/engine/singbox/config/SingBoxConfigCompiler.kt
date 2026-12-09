@@ -228,6 +228,8 @@ internal object SingBoxConfigCompiler {
                 availableOutboundTags = availableOutboundTags,
                 dnsEnabled = runtime["dns"] is JsonObject,
                 defaultDomainResolver = dnsResult?.defaultDomainResolver,
+                tunInbound = exposePorts && runMode == RunModeTun,
+                availableRuleSetTags = availableRuleSetTags,
             ),
         )
 
@@ -389,6 +391,35 @@ private fun AppState.availableTunBypassRuleSetTags(
         .distinct()
         .filter(availableTags::contains)
 
+// Local IPv6 traffic is routed into the TUN ahead of auto_redirect, so its address exclusions
+// arrive here and keep going direct, and IPv6 is refused while it is turned off.
+private fun compileTunIpv6RouteRules(
+    appState: AppState,
+    availableTags: Set<String>,
+): List<JsonObject> = buildList {
+    val bypassTags = appState.availableTunBypassRuleSetTags(availableTags)
+    if (bypassTags.isNotEmpty()) {
+        add(
+            buildJsonObject {
+                putJsonArray("inbound") { add(APP_TUN_INBOUND) }
+                put("ip_version", 6)
+                putJsonArray("rule_set") { bypassTags.forEach(::add) }
+                put("action", "route")
+                put("outbound", APP_DIRECT_OUTBOUND)
+            },
+        )
+    }
+    if (!appState.enableIpv6) {
+        add(
+            buildJsonObject {
+                putJsonArray("inbound") { add(APP_TUN_INBOUND) }
+                put("ip_version", 6)
+                put("action", SingBoxRouteRuleActionReject)
+            },
+        )
+    }
+}
+
 private fun compileLocalInbound(appState: AppState): JsonObject {
     val options = appState.toLocalProxyOptions()
     return buildJsonObject {
@@ -420,6 +451,7 @@ internal fun compileTunInbound(
         put("tag", APP_TUN_INBOUND)
         put("interface_name", SingBoxTunDevice)
         put("auto_redirect", true)
+        put("auto_redirect_output_mark", SingBoxTunAutoRedirectOutputMark)
         val sharedInterfaces = normalizeTunSharedNetworkInterfaces(appState.tunSharedNetworkInterfaces)
             .filterNot { it == "lo" }
         require(sharedInterfaces.all(::isSingBoxSharedNetworkInterface)) {
@@ -443,9 +475,8 @@ internal fun compileTunInbound(
         put("mtu", options.mtu)
         putJsonArray("address") {
             add("${options.ipv4Address.address}/${options.ipv4Address.prefixLength}")
-            if (appState.enableIpv6) {
-                add("${options.ipv6Address.address}/${options.ipv6Address.prefixLength}")
-            }
+            // ROOT TUN also captures IPv6 when disabled so the reject rule can handle it.
+            add("${options.ipv6Address.address}/${options.ipv6Address.prefixLength}")
         }
         put("dns_mode", if (appState.enableLocalDns) "hijack" else "disabled")
     }
@@ -817,6 +848,8 @@ internal fun compileRoute(
     availableOutboundTags: Set<String>,
     dnsEnabled: Boolean,
     defaultDomainResolver: String?,
+    tunInbound: Boolean = false,
+    availableRuleSetTags: Set<String> = emptySet(),
 ): JsonObject {
     val finalOutbound = resolveRouteFinal(appState, availableOutboundTags)
     val networkStrategy = appState.routeDefaultNetworkStrategy
@@ -843,6 +876,7 @@ internal fun compileRoute(
                 },
             )
         }
+        if (tunInbound) addAll(compileTunIpv6RouteRules(appState, availableRuleSetTags))
         add(
             buildJsonObject {
                 put("clash_mode", "Global")
