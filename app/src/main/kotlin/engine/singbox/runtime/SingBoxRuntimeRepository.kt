@@ -6,6 +6,7 @@ package engine.singbox.runtime
 import engine.root.dns.withRootDnsMutation
 import android.content.Context
 import app.AppState
+import app.withCanonicalManagedTagReferences
 import app.effects.RuntimeObservation
 import app.effects.SingBoxRuntimeLifecycleTarget
 import app.modes.RunModeVpnService
@@ -88,6 +89,8 @@ internal class SingBoxRuntimeRepository(
     private var latestConnections = SingBoxConnectionsState()
     @Volatile
     private var desiredMode = "rule"
+    @Volatile
+    private var desiredSelectorSelections: Map<String, String> = emptyMap()
     private val modeMutex = Mutex()
     private val proxySelectionMutex = Mutex()
 
@@ -102,6 +105,7 @@ internal class SingBoxRuntimeRepository(
 
     fun start(appState: AppState) {
         desiredMode = appState.singBoxModeName()
+        desiredSelectorSelections = appState.withCanonicalManagedTagReferences().selectorSelections
         if (!appState.proxyRunning) {
             stop(resetSnapshots = false)
             return
@@ -259,6 +263,7 @@ internal class SingBoxRuntimeRepository(
                     check(generation == runGeneration && session === active) { "sing-box API session changed before selection" }
                 }
                 appContext.withRootDnsMutation(appState) { active.selectOutbound(groupName, proxyName) }
+                desiredSelectorSelections = desiredSelectorSelections + (groupName to proxyName)
                 check(updateDelayTestIfGenerationCurrent(runGeneration) { current ->
                     current.copy(
                         proxies = current.proxies.copy(
@@ -433,6 +438,8 @@ internal class SingBoxRuntimeRepository(
         appState: AppState,
     ): SingBoxCommandListener =
         object : SingBoxCommandListener {
+            private var syncedInitialSelections = false
+
             override fun onConnected() {
                 updateIfCurrent(listenerGeneration) { current ->
                     current.copy(
@@ -504,6 +511,44 @@ internal class SingBoxRuntimeRepository(
             override fun onProxies(proxies: SingBoxProxiesState) {
                 updateIfCurrent(listenerGeneration) { current ->
                     current.withProxySnapshot(proxies)
+                }
+                if (!syncedInitialSelections && proxies.groups.isNotEmpty()) {
+                    syncedInitialSelections = true
+                    val mismatches = proxies.groups.mapNotNull { group ->
+                        val normalizedType = group.type.lowercase()
+                        if (normalizedType != "select" && normalizedType != "selector") return@mapNotNull null
+                        val expected = desiredSelectorSelections[group.name] ?: return@mapNotNull null
+                        if (expected in group.all && group.now != expected) group.name to expected else null
+                    }
+                    if (mismatches.isNotEmpty()) {
+                        appScope.launch(Dispatchers.IO) {
+                            proxySelectionMutex.withLock {
+                                val active = synchronized(sessionLock) {
+                                    if (!isCurrentLocked(listenerGeneration, target)) null else session
+                                } ?: return@withLock
+                                try {
+                                    appContext.withRootDnsMutation(appState) {
+                                        mismatches.forEach { (groupName, proxyName) ->
+                                            active.selectOutbound(groupName, proxyName)
+                                        }
+                                    }
+                                    val updatedMap = mismatches.toMap()
+                                    updateIfCurrent(listenerGeneration) { current ->
+                                        current.copy(
+                                            proxies = current.proxies.copy(
+                                                groups = current.proxies.groups.map { group ->
+                                                    updatedMap[group.name]?.let { selected -> group.copy(now = selected) } ?: group
+                                                },
+                                            ),
+                                        )
+                                    }
+                                } catch (error: Throwable) {
+                                    if (error is CancellationException) throw error
+                                    AndroidAppLogger.warn(LogTag, "Failed to sync pre-selected outbounds", error)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
