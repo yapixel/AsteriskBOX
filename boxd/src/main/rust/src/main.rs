@@ -1,5 +1,6 @@
 mod config;
 mod control;
+mod cycle;
 mod daemon;
 mod log;
 mod netlink;
