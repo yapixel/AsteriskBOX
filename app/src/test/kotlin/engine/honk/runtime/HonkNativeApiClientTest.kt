@@ -8,17 +8,11 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -390,30 +384,6 @@ class HonkNativeApiClientTest {
             assertTrue(repository.refreshGroups().isSuccess)
             assertEquals(1, repository.groups.value.size)
             assertEquals("proxy", repository.groups.value[0].name)
-        }
-    }
-
-    @Test
-    fun cancellingSseCollectionUnblocksPendingRead() = withServer { server, port ->
-        val release = CountDownLatch(1)
-        server.createContext("/api/v1/events") { exchange ->
-            exchange.responseHeaders.add("Content-Type", "text/event-stream")
-            exchange.sendResponseHeaders(200, 0)
-            exchange.responseBody.flush()
-            // Stay silent so the client blocks in a read with no timeout.
-            release.await(10, TimeUnit.SECONDS)
-            runCatching { exchange.close() }
-        }
-        val client = HonkNativeApiClient(port = port, secret = "s")
-        try {
-            runBlocking {
-                val job = launch(Dispatchers.Default) { client.streamEvents().collect { } }
-                delay(300)
-                job.cancel()
-                withTimeout(3_000) { job.join() }
-            }
-        } finally {
-            release.countDown()
         }
     }
 

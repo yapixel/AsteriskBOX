@@ -78,6 +78,7 @@ class AndroidProxyEngineTest {
             publisher = publisher,
             honkRuntime = honkRuntime,
             defaultApiSecretProvider = { Secret },
+            warn = { },
         )
     }
 

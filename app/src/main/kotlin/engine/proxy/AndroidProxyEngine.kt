@@ -44,6 +44,7 @@ internal class AndroidProxyEngine(
     private val publisher: AtpdPublisher,
     private val honkRuntime: HonkRuntimeRepository,
     private val defaultApiSecretProvider: () -> String,
+    private val warn: (String) -> Unit = { message -> AndroidAppLogger.warn(LogTag, message) },
 ) : ProxyLifecycleLock {
     constructor(
         context: Context,
@@ -211,10 +212,7 @@ internal class AndroidProxyEngine(
             // Do not leave traffic redirected by an instance whose API never became ready.
             if (error !is CancellationException) {
                 supervisor.stop().onFailure { stopError ->
-                    AndroidAppLogger.warn(
-                        LogTag,
-                        "Failed to stop atpd after failed start: ${AtpdSecretRedactor.redact(stopError.message.orEmpty())}",
-                    )
+                    warn("Failed to stop atpd after failed start: ${AtpdSecretRedactor.redact(stopError.message.orEmpty())}")
                 }
             }
             throw error
@@ -373,7 +371,7 @@ internal class AndroidProxyEngine(
         compileResult.diagnostics
             .filterIsInstance<HonkCompileDiagnostic.Warning>()
             .forEach { warning ->
-                AndroidAppLogger.warn(LogTag, "${warning.code}: ${warning.message}")
+                warn("${warning.code}: ${warning.message}")
             }
         val errors = compileResult.diagnostics.filterIsInstance<HonkCompileDiagnostic.Error>()
         if (errors.isNotEmpty()) {
@@ -426,10 +424,7 @@ internal class AndroidProxyEngine(
         val desiredMode = state.honkModeName()
         if (!desiredMode.equals(status?.currentMode, ignoreCase = true)) {
             honkRuntime.setMode(desiredMode).onFailure { error ->
-                AndroidAppLogger.warn(
-                    LogTag,
-                    "Failed to apply mode '$desiredMode': ${AtpdSecretRedactor.redact(error.message.orEmpty())}",
-                )
+                warn("Failed to apply mode '$desiredMode': ${AtpdSecretRedactor.redact(error.message.orEmpty())}")
             }
         }
     }
