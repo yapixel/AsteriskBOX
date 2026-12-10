@@ -473,6 +473,9 @@ class HonkDaeCompilerTest {
         val escapedQuoteInput = HonkDaeQuoting.quoteSingle("foo\\'bar")
         assertEquals("\"foo\\'bar\"", escapedQuoteInput)
 
+        // honk keeps backslashes literal, so representable values must pass through byte-exact.
+        assertEquals("'C:\\dir\\p\\w'", HonkDaeQuoting.quoteSingle("C:\\dir\\p\\w"))
+
         // Input containing both \' and " falls back to backslash-escaped single quotes.
         val mixedQuotesInput = HonkDaeQuoting.quoteSingle("foo\\'and\"bar\\")
         assertEquals("'foo\\\\\\'and\"bar\\\\'", mixedQuotesInput)
