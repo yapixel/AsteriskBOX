@@ -97,13 +97,34 @@ internal class AndroidProcessStatsSource(
     }
 }
 
+private const val SelfMemoryCacheTtlMillis = 3_000L
+@Volatile
+private var cachedSelfMemoryBytes: Long = 0L
+@Volatile
+private var cachedSelfMemoryAtElapsed: Long = 0L
+
 internal fun readSelfProcessRssBytes(): Long {
-    val statmRss = runCatching {
-        val parts = File("/proc/self/statm").readText().trim().split(Regex("\\s+"))
-        val rssPages = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L } ?: return@runCatching 0L
-        val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).takeIf { it > 0L } ?: 4096L
-        rssPages * pageSize
+    val now = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L)
+    val cached = cachedSelfMemoryBytes
+    if (cached > 0L && now > 0L && now - cachedSelfMemoryAtElapsed < SelfMemoryCacheTtlMillis) {
+        return cached
+    }
+    val pssBytes = runCatching {
+        Debug.getPss().takeIf { it > 0L }?.times(1024L) ?: 0L
     }.getOrDefault(0L)
-    if (statmRss > 0L) return statmRss
-    return runCatching { Debug.getPss().takeIf { it > 0L }?.times(1024L) ?: 0L }.getOrDefault(0L)
+    val measured = if (pssBytes > 0L) {
+        pssBytes
+    } else {
+        runCatching {
+            val parts = File("/proc/self/statm").readText().trim().split(Regex("\\s+"))
+            val rssPages = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L } ?: return@runCatching 0L
+            val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).takeIf { it > 0L } ?: 4096L
+            rssPages * pageSize
+        }.getOrDefault(0L)
+    }
+    if (measured > 0L) {
+        cachedSelfMemoryBytes = measured
+        cachedSelfMemoryAtElapsed = now
+    }
+    return measured
 }
