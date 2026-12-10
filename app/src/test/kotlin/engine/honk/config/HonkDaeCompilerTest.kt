@@ -672,8 +672,8 @@ class HonkDaeCompilerTest {
             enableGoogleVpnMode = false,
         )
 
-        assertTrue(result.daeText.contains("Traffic_Info: 'socks5://192.0.2.99:1080#Traffic_Info'"))
-        assertFalse(result.daeText.contains("Expire_Info:"))
+        assertEquals(1, Regex("192\\.0\\.2\\.99:1080").findAll(result.daeText).count())
+        assertFalse(result.daeText.contains("Expire"))
         assertTrue(result.diagnostics.any { it.code == "duplicate_outbound_omitted" })
     }
 }
