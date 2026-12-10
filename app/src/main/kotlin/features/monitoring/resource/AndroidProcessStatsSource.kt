@@ -109,18 +109,33 @@ internal fun readSelfProcessRssBytes(): Long {
     if (cached > 0L && now > 0L && now - cachedSelfMemoryAtElapsed < SelfMemoryCacheTtlMillis) {
         return cached
     }
-    val pssBytes = runCatching {
-        Debug.getPss().takeIf { it > 0L }?.times(1024L) ?: 0L
+    val anonBytes = runCatching {
+        File("/proc/self/status").useLines { lines ->
+            lines.firstNotNullOfOrNull { line ->
+                if (!line.startsWith("RssAnon:")) return@firstNotNullOfOrNull null
+                val kib = line.removePrefix("RssAnon:").trim().split(Regex("\\s+"))
+                    .firstOrNull()?.toLongOrNull()?.takeIf { it > 0L }
+                    ?: return@firstNotNullOfOrNull null
+                kib * 1024L
+            }
+        } ?: 0L
     }.getOrDefault(0L)
-    val measured = if (pssBytes > 0L) {
-        pssBytes
+    val measured = if (anonBytes > 0L) {
+        anonBytes
     } else {
-        runCatching {
-            val parts = File("/proc/self/statm").readText().trim().split(Regex("\\s+"))
-            val rssPages = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L } ?: return@runCatching 0L
-            val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).takeIf { it > 0L } ?: 4096L
-            rssPages * pageSize
+        val pssBytes = runCatching {
+            Debug.getPss().takeIf { it > 0L }?.times(1024L) ?: 0L
         }.getOrDefault(0L)
+        if (pssBytes > 0L) {
+            pssBytes
+        } else {
+            runCatching {
+                val parts = File("/proc/self/statm").readText().trim().split(Regex("\\s+"))
+                val rssPages = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L } ?: return@runCatching 0L
+                val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).takeIf { it > 0L } ?: 4096L
+                rssPages * pageSize
+            }.getOrDefault(0L)
+        }
     }
     if (measured > 0L) {
         cachedSelfMemoryBytes = measured
