@@ -12,8 +12,9 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Coordinates the loopback `honk` Native API client configuration and SSE observation streams
- * across foreground activity transitions, overlay visibility, and proxy lifecycle changes.
+ * Coordinates the loopback `honk` SSE observation streams across foreground activity transitions,
+ * overlay visibility, and proxy lifecycle changes. The proxy engine owns the API client
+ * configuration (it must match the running core, not edited settings); streams follow it.
  */
 internal class SingBoxRuntimeLifecycleCoordinator(
     private val appScope: CoroutineScope,
@@ -24,7 +25,6 @@ internal class SingBoxRuntimeLifecycleCoordinator(
     private var observation: RuntimeObservation? = null
     private var latestAppState: AppState? = null
     private var backgroundJob: Job? = null
-    private var configuredStream: StreamConfig? = null
     private var streamingActive: Boolean = false
 
     fun updateAppState(appState: AppState) {
@@ -41,14 +41,7 @@ internal class SingBoxRuntimeLifecycleCoordinator(
                 return
             }
 
-            val nextConfig = appState.toStreamConfigOrNull() ?: return
-            val configChanged = configuredStream != nextConfig || honkRuntime.currentClient() == null
-            if (configChanged) {
-                honkRuntime.configureApi(port = nextConfig.port, secret = nextConfig.secret)
-                configuredStream = nextConfig
-            }
-
-            if (observation != null && (!streamingActive || configChanged)) {
+            if (observation != null && !streamingActive) {
                 streamingActive = true
                 shouldStartStream = true
                 shouldRefreshStatus = true
@@ -77,19 +70,11 @@ internal class SingBoxRuntimeLifecycleCoordinator(
             if (demand != null) {
                 val appState = latestAppState
                 if (appState != null && appState.proxyRunning) {
-                    val config = appState.toStreamConfigOrNull()
-                    if (config != null) {
-                        val configChanged = configuredStream != config || honkRuntime.currentClient() == null
-                        if (configChanged) {
-                            honkRuntime.configureApi(port = config.port, secret = config.secret)
-                            configuredStream = config
-                        }
-                        if (!streamingActive || configChanged) {
-                            streamingActive = true
-                            shouldStartStream = true
-                        }
-                        shouldRefreshStatus = true
+                    if (!streamingActive) {
+                        streamingActive = true
+                        shouldStartStream = true
                     }
+                    shouldRefreshStatus = true
                 }
             } else {
                 backgroundJob = appScope.launch {
@@ -127,21 +112,6 @@ internal class SingBoxRuntimeLifecycleCoordinator(
             }
         }
     }
-
-    private fun AppState.toStreamConfigOrNull(): StreamConfig? {
-        if (honkNativeApiPort !in 1..65535 || honkNativeApiSecret.isBlank()) {
-            return null
-        }
-        return StreamConfig(
-            port = honkNativeApiPort,
-            secret = honkNativeApiSecret,
-        )
-    }
-
-    private data class StreamConfig(
-        val port: Int,
-        val secret: String,
-    )
 }
 
 internal const val DefaultBackgroundGraceMillis = 5_000L

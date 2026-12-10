@@ -22,6 +22,7 @@ import engine.honk.config.HonkCompileDiagnostic
 import engine.honk.config.HonkDaeCompiler
 import engine.honk.runtime.HonkRuntimeRepository
 import features.logs.AndroidAppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,16 +39,31 @@ import kotlinx.coroutines.withContext
  * strictly through `atpd` and the loopback `honk` Native API.
  */
 internal class AndroidProxyEngine(
-    context: Context,
-    private val supervisor: AtpdSupervisorController = AtpdSupervisorController(),
-    private val publisher: AtpdPublisher = AtpdPublisher(),
+    private val nativeLibDirProvider: () -> String?,
+    private val supervisor: AtpdSupervisorController,
+    private val publisher: AtpdPublisher,
     private val honkRuntime: HonkRuntimeRepository,
-    private val settingsPreferences: AppSettingsPreferences = AppSettingsPreferences(context.applicationContext),
+    private val defaultApiSecretProvider: () -> String,
 ) : ProxyLifecycleLock {
-    private val appContext = context.applicationContext
+    constructor(
+        context: Context,
+        supervisor: AtpdSupervisorController = AtpdSupervisorController(),
+        publisher: AtpdPublisher = AtpdPublisher(),
+        honkRuntime: HonkRuntimeRepository,
+        settingsPreferences: AppSettingsPreferences = AppSettingsPreferences(context.applicationContext),
+    ) : this(
+        nativeLibDirProvider = { context.applicationContext.applicationInfo.nativeLibraryDir },
+        supervisor = supervisor,
+        publisher = publisher,
+        honkRuntime = honkRuntime,
+        defaultApiSecretProvider = settingsPreferences::getOrCreateHonkNativeApiSecret,
+    )
+
     private val operationMutex = Mutex()
     private val mutableStatusWatchGeneration = MutableStateFlow(0L)
-    private var lastPublishedAtpConf: String? = null
+
+    /** What the running `atpd` was last started with; on-disk files may be newer (boot sync). */
+    private var appliedRuntime: AppliedRuntime? = null
     private var configuredApiKey: Pair<Int, String>? = null
 
     internal val statusWatchGeneration: StateFlow<Long> =
@@ -111,21 +127,32 @@ internal class AndroidProxyEngine(
 
     suspend fun syncBootScript(state: AppState): Result<Unit> = operationMutex.withLock {
         withContext(Dispatchers.Default) {
-            runCatching {
+            runCatching<Unit> {
                 check(supervisor.checkRootAccess()) {
                     "Root access is required to manage Hurge boot startup"
                 }
                 val resolvedState = resolveRuntimeState(state)
-                val compiled = compileConfigs(resolvedState)
-                publisher.publish(
-                    AtpdPublishRequest(
-                        nativeLibDir = requireNativeLibDir(),
-                        atpConfContent = compiled.atpConf,
-                        honkConfContent = compiled.honkConf,
-                        installBootScript = resolvedState.enableRootBootScript,
-                    ),
-                ).getOrThrow()
-                lastPublishedAtpConf = compiled.atpConf
+                val running = supervisor.queryStatus().getOrNull()
+                    ?.let { status -> status.daemonRunning || status.coreRunning } == true
+                if (running) {
+                    // Configs and binaries on disk must keep matching the running atpd until Apply restarts it;
+                    // the running instance already published configs the boot script can use.
+                    if (resolvedState.enableRootBootScript) {
+                        supervisor.installBootScript().getOrThrow()
+                    } else {
+                        supervisor.removeBootScript().getOrThrow()
+                    }
+                } else {
+                    val compiled = compileConfigs(resolvedState)
+                    publisher.publish(
+                        AtpdPublishRequest(
+                            nativeLibDir = requireNativeLibDir(),
+                            atpConfContent = compiled.atpConf,
+                            honkConfContent = compiled.honkConf,
+                            installBootScript = resolvedState.enableRootBootScript,
+                        ),
+                    ).getOrThrow()
+                }
             }
         }
     }
@@ -164,22 +191,35 @@ internal class AndroidProxyEngine(
                 installBootScript = resolvedState.enableRootBootScript,
             ),
         ).getOrThrow()
-        lastPublishedAtpConf = compiled.atpConf
 
         configureRuntimeApi(resolvedState.honkNativeApiPort, resolvedState.honkNativeApiSecret)
 
-        if (
-            explicitRestart ||
-            publishResult.atpdUpdated ||
-            publishResult.honkUpdated ||
-            existing?.daemonRunning == true
-        ) {
-            supervisor.restart().getOrThrow()
-        } else {
-            supervisor.start().getOrThrow()
+        appliedRuntime = null
+        try {
+            if (
+                explicitRestart ||
+                publishResult.atpdUpdated ||
+                publishResult.honkUpdated ||
+                existing?.daemonRunning == true
+            ) {
+                supervisor.restart().getOrThrow()
+            } else {
+                supervisor.start().getOrThrow()
+            }
+            awaitNativeApiReady(resolvedState.honkNativeApiPort)
+        } catch (error: Throwable) {
+            // Do not leave traffic redirected by an instance whose API never became ready.
+            if (error !is CancellationException) {
+                supervisor.stop().onFailure { stopError ->
+                    AndroidAppLogger.warn(
+                        LogTag,
+                        "Failed to stop atpd after failed start: ${AtpdSecretRedactor.redact(stopError.message.orEmpty())}",
+                    )
+                }
+            }
+            throw error
         }
-
-        awaitNativeApiReady(resolvedState.honkNativeApiPort)
+        appliedRuntime = resolvedState.toAppliedRuntime(compiled)
         reconcileDesiredMode(resolvedState)
         val finalStatus = honkRuntime.refreshStatus().getOrNull()
             ?: supervisor.queryStatus().getOrNull()
@@ -194,11 +234,10 @@ internal class AndroidProxyEngine(
 
         val resolvedState = resolveRuntimeState(request.appState)
         val compiled = compileConfigs(resolvedState)
-        val atpChanged = lastPublishedAtpConf == null || lastPublishedAtpConf != compiled.atpConf
-        val apiChanged = configuredApiKey == null ||
-            configuredApiKey != (resolvedState.honkNativeApiPort to resolvedState.honkNativeApiSecret)
+        val desiredRuntime = resolvedState.toAppliedRuntime(compiled)
+        val runtimeChanged = appliedRuntime != desiredRuntime
 
-        if (!atpChanged && !apiChanged && live.apiReady) {
+        if (!runtimeChanged && live.apiReady) {
             honkRuntime.currentClient()?.let { client ->
                 val validation = client.validateConfig(
                     daeText = compiled.honkConf,
@@ -233,18 +272,18 @@ internal class AndroidProxyEngine(
                 installBootScript = resolvedState.enableRootBootScript,
             ),
         ).getOrThrow()
-        lastPublishedAtpConf = compiled.atpConf
 
-        val needsSupervisorRestart = atpChanged ||
-            apiChanged ||
+        val needsSupervisorRestart = runtimeChanged ||
             publishResult.atpdUpdated ||
             publishResult.honkUpdated ||
             !live.apiReady
 
         if (needsSupervisorRestart) {
+            appliedRuntime = null
             configureRuntimeApi(resolvedState.honkNativeApiPort, resolvedState.honkNativeApiSecret)
             supervisor.restart().getOrThrow()
             awaitNativeApiReady(resolvedState.honkNativeApiPort)
+            appliedRuntime = desiredRuntime
         } else {
             val reloaded = honkRuntime.currentClient()?.reloadConfig()?.isSuccess == true
             if (!reloaded) {
@@ -263,11 +302,12 @@ internal class AndroidProxyEngine(
     }
 
     private suspend fun stopUnlocked(): ProxyEngineStatus = withContext(Dispatchers.Default) {
-        honkRuntime.stopStreaming()
+        // Streams are owned by the lifecycle coordinator; they reconnect when the core comes back.
         val live = supervisor.queryStatus().getOrNull()
         if (live == null || live.daemonRunning || live.coreRunning) {
             supervisor.stop().getOrThrow()
         }
+        appliedRuntime = null
         LocalProxyRuntime.clear()
         honkRuntime.clearLiveTelemetry()
         val finalStatus = honkRuntime.refreshStatus().getOrNull()
@@ -292,11 +332,18 @@ internal class AndroidProxyEngine(
             val running = runtimeStatus.daemonRunning && runtimeStatus.coreRunning
             if (!running) {
                 LocalProxyRuntime.clear()
-            } else if (appState != null && appState.honkNativeApiSecret.isNotBlank()) {
-                val port = appState.honkNativeApiPort.takeIf { it in 1..65535 }
+            } else {
+                // Talk to the API the running core serves, not to edited settings that Apply has not restarted into.
+                val applied = appliedRuntime
+                val port = applied?.apiPort
                     ?: runtimeStatus.apiPort.takeIf { it in 1..65535 }
+                    ?: appState?.honkNativeApiPort?.takeIf { it in 1..65535 }
                     ?: DefaultHonkNativeApiPort
-                configureRuntimeApi(port, appState.honkNativeApiSecret)
+                val secret = applied?.apiSecret
+                    ?: appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                if (secret != null) {
+                    configureRuntimeApi(port, secret)
+                }
             }
             buildStatus(runtimeStatus, appState)
         }
@@ -305,7 +352,7 @@ internal class AndroidProxyEngine(
         val port = state.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
         val secret = state.honkNativeApiSecret.trim()
             .takeIf { it.isNotEmpty() }
-            ?: settingsPreferences.getOrCreateHonkNativeApiSecret()
+            ?: defaultApiSecretProvider()
         return state.copy(
             honkNativeApiPort = port,
             honkNativeApiSecret = secret,
@@ -388,7 +435,7 @@ internal class AndroidProxyEngine(
     }
 
     private fun requireNativeLibDir(): String {
-        val dir = appContext.applicationInfo.nativeLibraryDir
+        val dir = nativeLibDirProvider()
         require(!dir.isNullOrBlank()) { "Application nativeLibraryDir is unavailable" }
         return dir
     }
@@ -413,6 +460,20 @@ internal class AndroidProxyEngine(
     private data class CompiledHurgeConfigs(
         val atpConf: String,
         val honkConf: String,
+    )
+
+    private data class AppliedRuntime(
+        val atpConf: String,
+        val apiPort: Int,
+        val apiSecret: String,
+    ) {
+        override fun toString(): String = "AppliedRuntime(apiPort=$apiPort)"
+    }
+
+    private fun AppState.toAppliedRuntime(compiled: CompiledHurgeConfigs) = AppliedRuntime(
+        atpConf = compiled.atpConf,
+        apiPort = honkNativeApiPort,
+        apiSecret = honkNativeApiSecret,
     )
 
     private companion object {

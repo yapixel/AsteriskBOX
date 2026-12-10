@@ -24,9 +24,11 @@ internal object HonkDaeQuoting {
     /**
      * Quotes [raw] as a single-line `.dae` string literal (`'...'` or `"..."`).
      *
-     * Strips all ASCII control characters (`< 0x20` and `0x7F`), and ensures backslashes and
-     * interior quotes can never prematurely terminate the literal or escape its closing quote in
-     * `honk-config`'s lexer (where `\\` is an escaped backslash and `\'` escapes `'`).
+     * Strips all ASCII control characters (`< 0x20` and `0x7F`). `honk-config` never decodes escapes
+     * (a backslash only skips the next byte while finding the closing quote), so values without a
+     * `'`, or without a `"`, and not ending in a backslash are quoted byte-exact. Other values cannot be
+     * written literally; the fallback escapes them so the literal always terminates, at the cost of
+     * the escape backslashes becoming part of the value.
      */
     fun quoteSingle(raw: String): String {
         val singleLine = stripControlChars(raw)

@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,7 @@ class HonkRuntimeRepository(
         { host, port, secret -> HonkNativeApiClient(host = host, port = port, secret = secret) },
     initialClient: HonkNativeApiClient? = null,
     private val maxLogEntries: Int = DEFAULT_MAX_LOG_ENTRIES,
+    private val streamRetryInitialMillis: Long = STREAM_RETRY_INITIAL_MILLIS,
 ) {
     private val activeClient = AtomicReference<HonkNativeApiClient?>(initialClient)
     private val streamingJob = AtomicReference<Job?>(null)
@@ -170,47 +173,61 @@ class HonkRuntimeRepository(
         return result
     }
 
+    /**
+     * Streams events, connections and logs until [stopStreaming]. Each stream reconnects with backoff
+     * to whatever client is current, so streams survive core restarts and API reconfiguration.
+     */
     fun startStreaming(scope: CoroutineScope) {
-        val client = activeClient.get() ?: return
-        stopStreaming()
         val job = scope.launch {
             launch {
-                runCatching {
-                    client.streamEvents().collect { frame ->
-                        when (frame.event) {
-                            "runtime.updated" -> {
-                                refreshRuntime()
-                                refreshMode()
-                            }
+                collectWithReconnect({ client -> client.streamEvents() }) { frame ->
+                    when (frame.event) {
+                        "runtime.updated" -> {
+                            refreshRuntime()
+                            refreshMode()
+                        }
 
-                            "generation.changed" -> {
-                                refreshRuntime()
-                                refreshMode()
-                                refreshGroups()
-                                refreshDatapathDiagnostics()
-                            }
+                        "generation.changed" -> {
+                            refreshRuntime()
+                            refreshMode()
+                            refreshGroups()
+                            refreshDatapathDiagnostics()
                         }
                     }
-                }.onFailure { if (it is CancellationException) throw it }
+                }
             }
-
             launch {
-                runCatching {
-                    client.streamConnections().collect { snapshot ->
-                        _connections.value = snapshot
-                    }
-                }.onFailure { if (it is CancellationException) throw it }
+                collectWithReconnect({ client -> client.streamConnections() }) { snapshot ->
+                    _connections.value = snapshot
+                }
             }
-
             launch {
-                runCatching {
-                    client.streamLogs().collect { record ->
-                        appendLog(record)
-                    }
-                }.onFailure { if (it is CancellationException) throw it }
+                collectWithReconnect({ client -> client.streamLogs() }) { record ->
+                    appendLog(record)
+                }
             }
         }
-        streamingJob.set(job)
+        streamingJob.getAndSet(job)?.cancel()
+    }
+
+    private suspend fun <T> collectWithReconnect(
+        open: (HonkNativeApiClient) -> Flow<T>,
+        onItem: suspend (T) -> Unit,
+    ) {
+        var backoffMillis = streamRetryInitialMillis
+        while (true) {
+            val client = activeClient.get()
+            if (client != null) {
+                runCatching {
+                    open(client).collect { item ->
+                        backoffMillis = streamRetryInitialMillis
+                        onItem(item)
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            delay(backoffMillis)
+            backoffMillis = (backoffMillis * 2).coerceAtMost(STREAM_RETRY_MAX_MILLIS)
+        }
     }
 
     fun stopStreaming() {
@@ -258,5 +275,7 @@ class HonkRuntimeRepository(
 
     companion object {
         const val DEFAULT_MAX_LOG_ENTRIES = 512
+        const val STREAM_RETRY_INITIAL_MILLIS = 500L
+        const val STREAM_RETRY_MAX_MILLIS = 30_000L
     }
 }

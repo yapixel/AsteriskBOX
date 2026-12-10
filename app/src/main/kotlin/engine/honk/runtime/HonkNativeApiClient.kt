@@ -15,7 +15,9 @@ import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -392,87 +394,94 @@ class HonkNativeApiClient(
         if (!lastEventId.isNullOrBlank()) {
             connection.setRequestProperty("Last-Event-ID", lastEventId)
         }
-        val cancellationHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
-            runCatching { connection.disconnect() }
-        }
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                throw buildHttpError(status, connection)
+        coroutineScope {
+            // Blocking reads ignore cancellation, so a sibling disconnects the socket to unblock them.
+            val watchdog = launch {
+                try {
+                    awaitCancellation()
+                } finally {
+                    runCatching { connection.disconnect() }
+                }
             }
-            val input = connection.inputStream
-            BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { reader ->
-                var eventName = "message"
-                var eventId: String? = null
-                val dataBuffer = StringBuilder()
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    throw buildHttpError(status, connection)
+                }
+                val input = connection.inputStream
+                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { reader ->
+                    var eventName = "message"
+                    var eventId: String? = null
+                    val dataBuffer = StringBuilder()
 
-                while (currentCoroutineContext().isActive) {
-                    val line = reader.readLine() ?: break
-                    if (line.isEmpty()) {
-                        if (dataBuffer.isNotEmpty()) {
-                            emit(
-                                HonkSseFrame(
-                                    event = eventName,
-                                    data = dataBuffer.toString(),
-                                    id = eventId,
-                                ),
-                            )
-                            dataBuffer.setLength(0)
-                        }
-                        eventName = "message"
-                        eventId = null
-                        continue
-                    }
-                    if (line.startsWith(":")) {
-                        continue
-                    }
-                    val colonIndex = line.indexOf(':')
-                    val field: String
-                    val value: String
-                    if (colonIndex == -1) {
-                        field = line
-                        value = ""
-                    } else {
-                        field = line.substring(0, colonIndex)
-                        val rawValue = line.substring(colonIndex + 1)
-                        value = if (rawValue.startsWith(" ")) rawValue.substring(1) else rawValue
-                    }
-                    when (field) {
-                        "event" -> eventName = value.ifEmpty { "message" }
-                        "id" -> eventId = value
-                        "data" -> {
+                    while (currentCoroutineContext().isActive) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) {
                             if (dataBuffer.isNotEmpty()) {
-                                dataBuffer.append('\n')
+                                emit(
+                                    HonkSseFrame(
+                                        event = eventName,
+                                        data = dataBuffer.toString(),
+                                        id = eventId,
+                                    ),
+                                )
+                                dataBuffer.setLength(0)
                             }
-                            if (dataBuffer.length + value.length > MAX_SSE_EVENT_CHARS) {
-                                throw HonkApiError.ResponseTooLarge(MAX_SSE_EVENT_CHARS.toLong())
+                            eventName = "message"
+                            eventId = null
+                            continue
+                        }
+                        if (line.startsWith(":")) {
+                            continue
+                        }
+                        val colonIndex = line.indexOf(':')
+                        val field: String
+                        val value: String
+                        if (colonIndex == -1) {
+                            field = line
+                            value = ""
+                        } else {
+                            field = line.substring(0, colonIndex)
+                            val rawValue = line.substring(colonIndex + 1)
+                            value = if (rawValue.startsWith(" ")) rawValue.substring(1) else rawValue
+                        }
+                        when (field) {
+                            "event" -> eventName = value.ifEmpty { "message" }
+                            "id" -> eventId = value
+                            "data" -> {
+                                if (dataBuffer.isNotEmpty()) {
+                                    dataBuffer.append('\n')
+                                }
+                                if (dataBuffer.length + value.length > MAX_SSE_EVENT_CHARS) {
+                                    throw HonkApiError.ResponseTooLarge(MAX_SSE_EVENT_CHARS.toLong())
+                                }
+                                dataBuffer.append(value)
                             }
-                            dataBuffer.append(value)
                         }
                     }
+                    if (dataBuffer.isNotEmpty()) {
+                        emit(
+                            HonkSseFrame(
+                                event = eventName,
+                                data = dataBuffer.toString(),
+                                id = eventId,
+                            ),
+                        )
+                    }
                 }
-                if (dataBuffer.isNotEmpty()) {
-                    emit(
-                        HonkSseFrame(
-                            event = eventName,
-                            data = dataBuffer.toString(),
-                            id = eventId,
-                        ),
-                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HonkApiError) {
+                throw e
+            } catch (e: IOException) {
+                if (!currentCoroutineContext().isActive) {
+                    throw CancellationException("SSE stream cancelled", e)
                 }
+                throw HonkApiError.NetworkError(sanitize(e.message ?: "SSE stream I/O failure"), e)
+            } finally {
+                watchdog.cancel()
+                connection.disconnect()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: HonkApiError) {
-            throw e
-        } catch (e: IOException) {
-            if (!currentCoroutineContext().isActive) {
-                throw CancellationException("SSE stream cancelled", e)
-            }
-            throw HonkApiError.NetworkError(sanitize(e.message ?: "SSE stream I/O failure"), e)
-        } finally {
-            cancellationHandle?.dispose()
-            connection.disconnect()
         }
     }.flowOn(ioDispatcher)
 
