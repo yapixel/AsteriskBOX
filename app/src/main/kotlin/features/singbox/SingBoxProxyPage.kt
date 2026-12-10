@@ -148,15 +148,9 @@ fun SingBoxProxyPage(
     val appState by LocalAppStateStore.current.collectAppState()
     val updateAppState = LocalUpdateAppState.current
     val services = LocalAppServices.current
-    val liveStatusAndGroups by remember(services.honkRuntime) {
-        combine(
-            services.honkRuntime.status.map { it.coreRunning }.distinctUntilChanged(),
-            services.honkRuntime.groups,
-        ) { coreRunning, groups -> coreRunning to groups }.distinctUntilChanged()
-    }.collectAsState(
-        initial = services.honkRuntime.status.value.coreRunning to services.honkRuntime.groups.value,
-    )
-    val (coreRunning, liveGroups) = liveStatusAndGroups
+    val liveStatus by services.honkRuntime.status.collectAsState()
+    val liveGroups by services.honkRuntime.groups.collectAsState()
+    val coreRunning = liveStatus.coreRunning
     val scope = rememberCoroutineScope()
     val tipNotifier = services.tipNotifier
     val runtimeUnavailableMessage = stringResource(R.string.sing_box_proxies_runtime_unavailable)
