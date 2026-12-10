@@ -88,8 +88,6 @@ internal data class AppBackupSettings(
     val localProxyListenAllInterfaces: Boolean = BackupDefaults.localProxyListenAllInterfaces,
     val localProxyUsername: String = BackupDefaults.localProxyUsername,
     val localProxyPassword: String = BackupDefaults.localProxyPassword,
-    val enableConfigOverrideScript: Boolean = BackupDefaults.enableConfigOverrideScript,
-    val configOverrideScript: String = BackupDefaults.configOverrideScript,
     val pluginProtocols: List<String> = BackupDefaults.pluginProtocols,
     val coreLogLevel: String = BackupDefaults.coreLogLevel,
     val enableBroadcastControl: Boolean = BackupDefaults.enableBroadcastControl,

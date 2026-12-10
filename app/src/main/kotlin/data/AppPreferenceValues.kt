@@ -86,8 +86,6 @@ internal fun AppState.preferenceValues(): Map<String, AppPreferenceValue> = buil
     boolean(KeyLocalProxyListenAllInterfaces, localProxyListenAllInterfaces)
     string(KeyLocalProxyUsername, localProxyUsername)
     string(KeyLocalProxyPassword, localProxyPassword)
-    boolean(KeyEnableConfigOverrideScript, enableConfigOverrideScript)
-    string(KeyConfigOverrideScript, configOverrideScript)
     stringList(KeyPluginProtocols, pluginProtocols)
     string(KeyCoreLogLevel, coreLogLevel)
     boolean(KeyEnableBroadcastControl, enableBroadcastControl)

@@ -113,6 +113,11 @@ class AppStateHurgeConfigTest {
         assertTrue(base.copy(atpdTcpCongestion = "bbr3").runtimeConfigChangedFrom(base))
         assertTrue(base.copy(honkDialMode = "ip").runtimeConfigChangedFrom(base))
         assertTrue(base.copy(honkWanInterface = "rmnet_data0").runtimeConfigChangedFrom(base))
+
+        // Outbound remarks become config.dae node tags, so a rename must mark the core stale.
+        val withNode = base.copy(outbounds = listOf(OutboundState(1, 0, "Tokyo", "vless", "{}")))
+        val renamed = withNode.copy(outbounds = listOf(OutboundState(1, 0, "Osaka", "vless", "{}")))
+        assertTrue(renamed.runtimeConfigChangedFrom(withNode))
     }
 
     @Test

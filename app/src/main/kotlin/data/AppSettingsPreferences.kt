@@ -202,14 +202,6 @@ internal class AppSettingsPreferences(
                 KeyLocalProxyPassword,
                 defaults.localProxyPassword,
             ) ?: defaults.localProxyPassword,
-            enableConfigOverrideScript = preferences.getBoolean(
-                KeyEnableConfigOverrideScript,
-                defaults.enableConfigOverrideScript,
-            ),
-            configOverrideScript = preferences.getString(
-                KeyConfigOverrideScript,
-                defaults.configOverrideScript,
-            ) ?: defaults.configOverrideScript,
             pluginProtocols = preferences.getStringList(KeyPluginProtocols, defaults.pluginProtocols),
             coreLogLevel = preferences.getString(KeyCoreLogLevel, defaults.coreLogLevel)
                 ?: defaults.coreLogLevel,
@@ -496,8 +488,6 @@ internal const val KeyEnableDynamicLocalProxyPort = "enable_dynamic_local_proxy_
 internal const val KeyLocalProxyListenAllInterfaces = "local_proxy_listen_all_interfaces"
 internal const val KeyLocalProxyUsername = "local_proxy_username"
 internal const val KeyLocalProxyPassword = "local_proxy_password"
-internal const val KeyEnableConfigOverrideScript = "enable_config_override_script"
-internal const val KeyConfigOverrideScript = "config_override_script"
 internal const val KeyPluginProtocols = "plugin_protocols"
 internal const val KeyCoreLogLevel = "core_log_level"
 internal const val KeyEnableBroadcastControl = "enable_broadcast_control"

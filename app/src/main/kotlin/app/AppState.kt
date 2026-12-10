@@ -95,8 +95,6 @@ data class AppState(
      */
     val pendingConfigRestart: Boolean = false,
 
-    val enableConfigOverrideScript: Boolean = false,
-    val configOverrideScript: String = "const main = (config) => {\n  return config\n}",
     /** Protocols the core also implements that run through their plugin instead. */
     val pluginProtocols: List<String> = emptyList(),
     val coreLogLevel: String = DefaultSingBoxLogLevel,
@@ -181,26 +179,19 @@ val AppState.effectiveLocalDnsEnabled: Boolean
 
 /**
  * Whether [previous] and this state disagree on any field that feeds the compiled
- * outbound section of the sing-box configuration: the outbound list itself, and each
+ * outbound section of `config.dae`: the outbound list itself, and each
  * group's identity, name, enablement, detour and landing.
  *
  * Subscription bookkeeping (URL, HWID, user agent, update interval, last-update
  * counters) is deliberately excluded: editing it never changes the running core.
  */
 internal fun AppState.outboundConfigChangedFrom(previous: AppState): Boolean {
-    if (outbounds.size != previous.outbounds.size) return true
     if (outboundGroups.size != previous.outboundGroups.size) return true
-    val outboundsChanged = outbounds.zip(previous.outbounds).any { (current, prior) ->
-        if (enableConfigOverrideScript || previous.enableConfigOverrideScript) {
-            current != prior
-        } else {
-            !current.matchesRuntimeConfig(prior)
-        }
-    }
-    if (outboundsChanged) return true
+    // honk compiles outbound remarks and group names into config.dae, so renames are config changes.
+    if (outbounds != previous.outbounds) return true
     return outboundGroups.zip(previous.outboundGroups).any { (current, prior) ->
         current.id != prior.id ||
-            ((enableConfigOverrideScript || previous.enableConfigOverrideScript) && current.name != prior.name) ||
+            current.name != prior.name ||
             current.enabled != prior.enabled ||
             current.exposeSelector != prior.exposeSelector ||
             current.detour != prior.detour ||
@@ -208,41 +199,9 @@ internal fun AppState.outboundConfigChangedFrom(previous: AppState): Boolean {
     }
 }
 
-private fun OutboundState.matchesRuntimeConfig(other: OutboundState): Boolean {
-    if (this == other) return true
-    if (id != other.id || groupId != other.groupId || type != other.type) return false
-    if (json == other.json) return true
-    return jsonObjectWithoutTagEquals(jsonObject(), other.jsonObject())
-}
-
-private fun SingBoxEndpointState.matchesRuntimeConfig(other: SingBoxEndpointState): Boolean {
-    if (this == other) return true
-    if (id != other.id || type != other.type) return false
-    if (json == other.json) return true
-    return jsonObjectWithoutTagEquals(jsonObject(), other.jsonObject())
-}
-
-private fun jsonObjectWithoutTagEquals(
-    current: kotlinx.serialization.json.JsonObject?,
-    previous: kotlinx.serialization.json.JsonObject?,
-): Boolean {
-    if (current == null || previous == null) return false
-    val currentTrimmed = current.toMutableMap().apply { remove("tag") }
-    val previousTrimmed = previous.toMutableMap().apply { remove("tag") }
-    return currentTrimmed == previousTrimmed
-}
-
 internal fun AppState.runtimeConfigChangedFrom(previous: AppState): Boolean {
     if (outboundConfigChangedFrom(previous)) return true
-    if (endpoints.size != previous.endpoints.size) return true
-    val endpointsChanged = endpoints.zip(previous.endpoints).any { (current, prior) ->
-        if (enableConfigOverrideScript || previous.enableConfigOverrideScript) {
-            current != prior
-        } else {
-            !current.matchesRuntimeConfig(prior)
-        }
-    }
-    if (endpointsChanged) return true
+    if (endpoints != previous.endpoints) return true
     return selectors != previous.selectors ||
         routeFinal != previous.routeFinal ||
         routeDefaultDomainResolver != previous.routeDefaultDomainResolver ||
