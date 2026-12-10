@@ -160,6 +160,7 @@ dependencies {
     implementation(libs.zxing.android.embedded)
     implementation(libs.xz)
     ksp(libs.androidx.room.compiler)
+    testImplementation(libs.junit)
 }
 
 ksp {
