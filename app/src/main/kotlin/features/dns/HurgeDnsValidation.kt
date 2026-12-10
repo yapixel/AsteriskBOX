@@ -1,0 +1,33 @@
+// Copyright 2026, AsteriskBOX contributors
+// SPDX-License-Identifier: GPL-3.0
+
+package features.dns
+
+import engine.network.isIpAddress
+import engine.network.isHurgeUnsigned16
+
+internal fun isDnsNetworkServerAddress(value: String): Boolean {
+    val address = value.trim()
+    if (address.isEmpty() || address.any(Char::isWhitespace)) return false
+    if (address.contains("://") || address.any { it == '/' || it == '\\' || it == '?' || it == '#' || it == '@' }) {
+        return false
+    }
+    if (isDnsServerIpAddress(address)) return true
+    return ':' !in address
+}
+
+internal fun dnsServerDomainResolverRequired(
+    address: String,
+): Boolean =
+    !isDnsServerIpAddress(address.trim())
+
+internal fun isDnsServerPort(value: String): Boolean =
+    isHurgeUnsigned16(value)
+
+private fun isDnsServerIpAddress(value: String): Boolean {
+    if (isIpAddress(value)) return true
+    return value.length > 2 &&
+        value.first() == '[' &&
+        value.last() == ']' &&
+        isIpAddress(value.substring(1, value.lastIndex))
+}
