@@ -519,6 +519,7 @@ private fun SettingsContent(
             }
             settingsSection("settings_tools") {
                 SettingsToolsSection(
+                    onOpenNetworkDiagnostics = { navigator.push(Route.NetworkMonitor) },
                     onOpenConfigPreview = { showConfigPreview = true },
                     onOpenNetworkQualityTest = { sheetState.openNetworkQualityTest() },
                 )

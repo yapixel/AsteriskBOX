@@ -356,6 +356,8 @@
     <string name="monitor_network_quality_upload_responsiveness_explanation">链路满载时每分钟可完成的小文件上传次数，评判标准与下行响应度相同。</string>
     <string name="settings_network_quality_test">网络质量测试</string>
     <string name="settings_network_quality_test_summary">使用 Apple networkQuality 测试网速与响应度</string>
+    <string name="settings_network_diagnostics">网络、Tailscale 与 eBPF 诊断</string>
+    <string name="settings_network_diagnostics_summary">出口 IP 检测、eBPF 数据面诊断与 Tailscale 出口节点切换</string>
 
     <!-- Proxy selection -->
     <string name="sing_box_option_with_value">%1$s（%2$s）</string>

@@ -6,11 +6,13 @@ package features.settings
 import app.HurgeLogLevels
 
 internal enum class SettingsToolsItem {
+    NetworkDiagnostics,
     ConfigPreview,
     NetworkQualityTest,
 }
 
 internal val SettingsToolsItems = listOf(
+    SettingsToolsItem.NetworkDiagnostics,
     SettingsToolsItem.ConfigPreview,
     SettingsToolsItem.NetworkQualityTest,
 )

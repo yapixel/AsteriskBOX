@@ -161,6 +161,7 @@ private fun HideLauncherIconPreference(
 
 @Composable
 internal fun SettingsToolsSection(
+    onOpenNetworkDiagnostics: () -> Unit,
     onOpenConfigPreview: () -> Unit,
     onOpenNetworkQualityTest: () -> Unit,
 ) {
@@ -168,6 +169,13 @@ internal fun SettingsToolsSection(
     SettingsSectionCard {
         SettingsToolsItems.forEach { item ->
             when (item) {
+                SettingsToolsItem.NetworkDiagnostics -> ArrowPreference(
+                    title = stringResource(R.string.settings_network_diagnostics),
+                    icon = Icons.Rounded.VpnLock,
+                    summary = stringResource(R.string.settings_network_diagnostics_summary),
+                    onClick = onOpenNetworkDiagnostics,
+                    accent = IconAccent.MaskGreen,
+                )
                 SettingsToolsItem.ConfigPreview -> ArrowPreference(
                     title = stringResource(R.string.settings_config_preview),
                     icon = Icons.Rounded.DataObject,

@@ -330,7 +330,7 @@ class HonkNativeApiClient(
     suspend fun getTailscaleStatus(): Result<HonkTailscaleStatusResponse> =
         executeJson(
             method = "GET",
-            path = "/api/v1/x-honk/tailscale/status",
+            path = "/api/v1/x-honk/tailscale",
             serializer = HonkTailscaleStatusResponse.serializer(),
         )
 

@@ -84,7 +84,7 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
 
     LaunchedEffect(appState.proxyRunning, runtimeStatus.coreRunning, runtimeStatus.apiReady, statusGeneration) {
         if (appState.proxyRunning && runtimeStatus.coreRunning && runtimeStatus.apiReady) {
-            services.honkRuntime.refreshDatapathDiagnostics(detail = "full")
+            services.honkRuntime.refreshDatapathDiagnostics(detail = "deep")
             services.honkRuntime.refreshTailscaleStatus()
         }
     }
@@ -107,7 +107,8 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
                     services.monitoring.refreshNetworkStatus()
                     if (appState.proxyRunning && runtimeStatus.coreRunning) {
                         scope.launch {
-                            services.honkRuntime.refreshDatapathDiagnostics(detail = "full")
+                            services.honkRuntime.refreshDatapathDiagnostics(detail = "deep")
+                            services.honkRuntime.refreshTailscaleStatus()
                         }
                     }
                 },
@@ -192,7 +193,7 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
                     diagnostics = datapathDiagnostics,
                     onRefresh = {
                         scope.launch {
-                            services.honkRuntime.refreshDatapathDiagnostics(detail = "full")
+                            services.honkRuntime.refreshDatapathDiagnostics(detail = "deep")
                         }
                     },
                 )

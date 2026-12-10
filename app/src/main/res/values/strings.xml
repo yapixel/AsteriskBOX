@@ -359,6 +359,8 @@
     <string name="monitor_network_quality_upload_responsiveness_explanation">How many small uploads the link can finish per minute while busy. Same scale as download responsiveness.</string>
     <string name="settings_network_quality_test">Network quality test</string>
     <string name="settings_network_quality_test_summary">Test speed and latency via Apple networkQuality</string>
+    <string name="settings_network_diagnostics">Network, Tailscale &amp; eBPF</string>
+    <string name="settings_network_diagnostics_summary">Exit IP, eBPF datapath diagnostics, and Tailscale exit node</string>
 
     <!-- Proxy selection -->
     <string name="sing_box_option_with_value">%1$s (%2$s)</string>
