@@ -165,6 +165,13 @@ internal object OutboundImportPipeline {
             }
         }
         candidates.forEach { candidate ->
+            if (engine.honk.config.HonkDaeConfigImporter.looksLikeDaeConfig(candidate)) {
+                throw IllegalArgumentException(
+                    "Detected honk config.dae file. Import it via Settings → Backup & Restore → Import full config.dae.",
+                )
+            }
+        }
+        candidates.forEach { candidate ->
             MihomoYamlOutboundParser.parseOutcomeOrNull(candidate, jsonFormatter, providerContext)?.let { return it }
         }
         candidates.forEach { candidate ->

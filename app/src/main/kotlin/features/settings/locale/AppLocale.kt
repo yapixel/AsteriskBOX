@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -36,6 +37,7 @@ fun ProvideAppLanguage(
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
     val baseConfiguration = LocalConfiguration.current
     val locale = remember(languageMode, systemLocale) {
         resolveAppLocale(languageMode, systemLocale)
@@ -51,13 +53,20 @@ fun ProvideAppLanguage(
         }
     }
 
-    CompositionLocalProvider(
-        LocalActivity provides activity,
-        LocalContext provides localizedContext,
-        LocalConfiguration provides configuration,
+    val providers = buildList {
+        add(LocalActivity provides activity)
+        if (activityResultRegistryOwner != null) {
+            add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+        }
+        add(LocalContext provides localizedContext)
+        add(LocalConfiguration provides configuration)
         // Dialog and sheet windows use the Activity's Context. Keep resource lookups
         // tied to the current app language across those separate compositions.
-        LocalResources provides localizedContext.resources,
+        add(LocalResources provides localizedContext.resources)
+    }.toTypedArray()
+
+    CompositionLocalProvider(
+        *providers,
         content = content,
     )
 }

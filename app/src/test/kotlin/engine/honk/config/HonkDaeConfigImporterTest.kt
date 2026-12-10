@@ -111,4 +111,24 @@ class HonkDaeConfigImporterTest {
         assertTrue(compiled.daeText.contains("domain(geosite:cn) -> direct"))
         assertTrue(compiled.daeText.contains("dip(100.64.0.0/10) -> Tailscale"))
     }
+
+    @Test
+    fun outboundImportPipelineRejectsDaeConfigInsteadOfParsingUrlsAsHttpProxies() = runBlocking {
+        val dae = """
+            global {
+                tcp_check_url: 'http://cp.cloudflare.com'
+            }
+            subscription {
+                sub1: 'https://sub.example.com/api/v1'
+            }
+        """.trimIndent()
+        assertTrue(HonkDaeConfigImporter.looksLikeDaeConfig(dae))
+        assertFalse(HonkDaeConfigImporter.looksLikeDaeConfig("https://user:pass@proxy.example.com:443"))
+
+        val failure = runCatching {
+            features.outbound.OutboundImportPipeline.parseOutcome(dae)
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(failure?.message?.contains("config.dae") == true)
+    }
 }

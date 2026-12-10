@@ -43,6 +43,16 @@ internal object HonkDaeConfigImporter {
     private val blockHeaderRegex = Regex("""^([^{}]+?)\s*\{$""")
     private val upstreamEntryRegex = Regex("""^([A-Za-z0-9_-]+)\s*:\s*(['"])(.*?)\2(?:\s*->\s*([A-Za-z0-9_ -]+))?$""")
 
+    private val daeSectionHeaderRegex = Regex(
+        """(?m)^\s*(global|subscription|node|dns|group|routing|tailscale)\s*\{""",
+    )
+
+    fun looksLikeDaeConfig(text: String): Boolean {
+        val trimmed = text.trim().removePrefix("\uFEFF")
+        if (trimmed.isEmpty() || trimmed.startsWith("{") || trimmed.startsWith("[")) return false
+        return daeSectionHeaderRegex.containsMatchIn(trimmed)
+    }
+
     suspend fun importFullConfig(
         daeText: String,
         currentState: AppState,

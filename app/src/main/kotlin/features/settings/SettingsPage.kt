@@ -172,7 +172,7 @@ private fun SettingsContent(
                 val daeText = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }
-                if (daeText.isNullOrBlank()) {
+                if (daeText.isNullOrBlank() || !engine.honk.config.HonkDaeConfigImporter.looksLikeDaeConfig(daeText)) {
                     tipNotifier.show(daeImportFailedMessage)
                     return@launch
                 }
