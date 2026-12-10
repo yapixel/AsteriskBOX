@@ -66,7 +66,7 @@ jobs:
 
       - name: Cache libatpd.so
         id: atpd-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: libatpd.so
           key: atpd-arm64-${{ steps.atpd-ref.outputs.sha }}-r29-api26
@@ -168,7 +168,7 @@ jobs:
 
       - name: Cache libhonk_core.so
         id: honk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: libhonk_core.so
           key: honk-core-arm64-${{ steps.honk-ref.outputs.sha }}-r29-api29-ebpf-native-api-rprx-tailscale
