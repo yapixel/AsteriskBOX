@@ -41,7 +41,7 @@ internal object HonkDaeConfigImporter {
     private val subEntrySingleRegex = Regex("""^([^:{}]+?)\s*:\s*(['"])(.*?)\2$""")
     private val bareQuotedRegex = Regex("""^(['"])(.*?)\1$""")
     private val blockHeaderRegex = Regex("""^([^{}]+?)\s*\{$""")
-    private val upstreamEntryRegex = Regex("""^([A-Za-z0-9_-]+)\s*:\s*(['"])(.*?)\2(?:\s*->\s*([A-Za-z0-9_ -]+))?$""")
+    private val upstreamEntryRegex = Regex("""^([A-Za-z0-9_-]+)\s*:\s*(['"])(.*?)\2(?:\s*->\s*['"]?([A-Za-z0-9_ -]+)['"]?)?$""")
 
     private val daeSectionHeaderRegex = Regex(
         """(?m)^\s*(global|subscription|node|dns|group|routing|tailscale)\s*\{""",
@@ -63,11 +63,19 @@ internal object HonkDaeConfigImporter {
         val globalProps = parseSimpleSectionProps(daeText, "global")
         val dialMode = globalProps["dial_mode"]?.trim()?.lowercase()
         val wanInterface = globalProps["wan_interface"]?.trim()
+        val logLevel = globalProps["log_level"]?.trim()?.lowercase()
+        val tcpCheckUrl = globalProps["tcp_check_url"]?.trim()
         if (dialMode != null && dialMode in SupportedHonkDialModes) {
             state = state.copy(honkDialMode = dialMode)
         }
         if (!wanInterface.isNullOrBlank()) {
             state = state.copy(honkWanInterface = wanInterface)
+        }
+        if (!logLevel.isNullOrBlank()) {
+            state = state.copy(coreLogLevel = app.normalizeHonkLogLevel(logLevel))
+        }
+        if (!tcpCheckUrl.isNullOrBlank() && (tcpCheckUrl.startsWith("http://") || tcpCheckUrl.startsWith("https://"))) {
+            state = state.copy(connectionTestUrl = tcpCheckUrl)
         }
 
         // 2. subscription {}
@@ -94,13 +102,18 @@ internal object HonkDaeConfigImporter {
         state = dnsResult.first
         val dnsServersAdded = dnsResult.second
 
-        // 7. routing {} + fallback
-        val ruleResult = HonkDaeRuleImporter.importFromDae(daeText, state)
+        // 7. routing {} + fallback (prune any previously stored rules with broken regexes)
+        val healedBaseState = state.copy(
+            routeRules = state.routeRules.filter { rule ->
+                rule.domainRegex.all { pattern -> runCatching { Regex(pattern) }.isSuccess }
+            },
+        )
+        val ruleResult = HonkDaeRuleImporter.importFromDae(daeText, healedBaseState)
         val routingFallback = extractSectionFallback(daeText, "routing")
-        val resolvedRouteFinal = routingFallback?.let { resolveFinalTarget(it, state) }
-        state = state.copy(
+        val resolvedRouteFinal = routingFallback?.let { resolveFinalTarget(it, healedBaseState) }
+        state = healedBaseState.copy(
             routeRules = ruleResult.updatedRules,
-            routeFinal = resolvedRouteFinal ?: state.routeFinal,
+            routeFinal = resolvedRouteFinal ?: healedBaseState.routeFinal,
         )
 
         return DaeFullConfigImportResult(

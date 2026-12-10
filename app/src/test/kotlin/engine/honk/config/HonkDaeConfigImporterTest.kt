@@ -131,4 +131,78 @@ class HonkDaeConfigImporterTest {
         assertTrue(failure is IllegalArgumentException)
         assertTrue(failure?.message?.contains("config.dae") == true)
     }
+
+    @Test
+    fun routingImporterPreservesParenthesesInsideQuotedDomainRegex() = runBlocking {
+        val dae = """
+            routing {
+                domain(regex: '^(alt[1-8]-)?mtalk\.google\.com$') -> direct
+                domain(regex: '^(a|b)\.example\.org$') && dport(443) -> block
+            }
+        """.trimIndent()
+        val imported = HonkDaeRuleImporter.importFromDae(dae, AppState(routeRules = emptyList()))
+        assertEquals(2, imported.addedCount)
+        assertEquals(
+            listOf("""^(alt[1-8]-)?mtalk\.google\.com$"""),
+            imported.updatedRules[0].domainRegex,
+        )
+        assertEquals(
+            listOf("""^(a|b)\.example\.org$"""),
+            imported.updatedRules[1].domainRegex,
+        )
+        assertEquals(listOf("443"), imported.updatedRules[1].port)
+    }
+
+    @Test
+    fun compilerSkipsMalformedPersistedRegexAndGroupImporterPreservesParentheses() = runBlocking {
+        val dirtyState = AppState(
+            routeRules = listOf(
+                app.HurgeRouteRuleState(
+                    id = 1,
+                    remarks = "broken",
+                    domainRegex = listOf("^(alt[1-8]-"),
+                    outbound = app.ManagedDirectOutboundTag,
+                ),
+            ),
+        )
+        val compiledDirty = HonkDaeCompiler.compile(
+            state = dirtyState.toPersistedAppState(),
+            apiPort = 9080,
+            apiSecret = "secret",
+            enableGoogleVpnMode = false,
+        )
+        assertFalse(compiledDirty.daeText.contains("^(alt[1-8]-"))
+        assertTrue(compiledDirty.diagnostics.any { it.code == "invalid_route_regex" })
+
+        val daeWithParens = """
+            group {
+                'HK (IEPL)' {
+                    filter: name(regex: '^(HK|Hong Kong)\s*\(IEPL\)') && !name(regex: '(Expire|Traffic)')
+                    policy: selector
+                }
+            }
+            routing {
+                domain(regex: '^(alt[1-8]-)?mtalk\.google\.com$') -> direct
+                fallback: 'HK (IEPL)'
+            }
+        """.trimIndent()
+        val imported = HonkDaeConfigImporter.importFullConfig(daeWithParens, dirtyState)
+        assertEquals(1, imported.groupsAdded)
+        assertEquals(1, imported.rulesAdded)
+        // Broken persisted rule was pruned during re-import.
+        assertEquals(1, imported.updatedState.routeRules.size)
+        assertEquals(
+            listOf("""^(alt[1-8]-)?mtalk\.google\.com$"""),
+            imported.updatedState.routeRules.single().domainRegex,
+        )
+
+        val compiledClean = HonkDaeCompiler.compile(
+            state = imported.updatedState.toPersistedAppState(),
+            apiPort = 9080,
+            apiSecret = "secret",
+            enableGoogleVpnMode = false,
+        )
+        assertTrue(compiledClean.diagnostics.none { it is HonkCompileDiagnostic.Error })
+        assertTrue(compiledClean.daeText.contains("""regex: '^(alt[1-8]-)?mtalk\.google\.com$'"""))
+    }
 }

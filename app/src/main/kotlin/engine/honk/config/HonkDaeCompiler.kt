@@ -449,7 +449,16 @@ internal object HonkDaeCompiler {
                         )
                     }
                 } else {
-                    regexFilter = HonkDaeQuoting.stripControlChars(selector.nodeNameRegex)
+                    val sanitizedRegex = HonkDaeQuoting.stripControlChars(selector.nodeNameRegex).trim()
+                    if (isValidHonkRegex(sanitizedRegex)) {
+                        regexFilter = sanitizedRegex
+                    } else {
+                        diagnostics += HonkCompileDiagnostic.Warning(
+                            code = "invalid_selector_regex",
+                            message = "Selector regex pattern is invalid; skipping regex filter",
+                            sourceTag = selector.remarks.ifBlank { groupName },
+                        )
+                    }
                 }
             } else {
                 for (ref in selector.outbounds) {
@@ -830,7 +839,18 @@ internal object HonkDaeCompiler {
                 "domain" -> values.forEach { qnameArgs += "full: ${HonkDaeQuoting.quoteIfNeeded(it)}" }
                 "domain_suffix" -> values.forEach { qnameArgs += "suffix: ${HonkDaeQuoting.quoteIfNeeded(it)}" }
                 "domain_keyword" -> values.forEach { qnameArgs += "keyword: ${HonkDaeQuoting.quoteIfNeeded(it)}" }
-                "domain_regex" -> values.forEach { qnameArgs += "regex: ${HonkDaeQuoting.quoteSingle(it)}" }
+                "domain_regex" -> values.forEach { pattern ->
+                    if (isValidHonkRegex(pattern)) {
+                        qnameArgs += "regex: ${HonkDaeQuoting.quoteSingle(pattern)}"
+                    } else {
+                        droppedUnsupportedCondition = true
+                        diagnostics += HonkCompileDiagnostic.Warning(
+                            code = "invalid_dns_regex",
+                            message = "Invalid or unsupported DNS domain_regex was skipped",
+                            sourceTag = rule.remarks.ifBlank { "dns_rule_${rule.id}" },
+                        )
+                    }
+                }
                 "rule_set" -> {
                     for (tag in values) {
                         when (val geo = resolveGeoCategory(tag, customResourceNamesByTag)) {
@@ -1044,7 +1064,18 @@ internal object HonkDaeCompiler {
         rule.domainKeyword.map { HonkDaeQuoting.stripControlChars(it).trim() }.filter(String::isNotEmpty)
             .forEach { domainArgs += "keyword: ${HonkDaeQuoting.quoteIfNeeded(it)}" }
         rule.domainRegex.map { HonkDaeQuoting.stripControlChars(it).trim() }.filter(String::isNotEmpty)
-            .forEach { domainArgs += "regex: ${HonkDaeQuoting.quoteSingle(it)}" }
+            .forEach { pattern ->
+                if (isValidHonkRegex(pattern)) {
+                    domainArgs += "regex: ${HonkDaeQuoting.quoteSingle(pattern)}"
+                } else {
+                    droppedUnsupported = true
+                    diagnostics += HonkCompileDiagnostic.Warning(
+                        code = "invalid_route_regex",
+                        message = "Invalid or unsupported route domain_regex was skipped",
+                        sourceTag = sourceTag,
+                    )
+                }
+            }
 
         val dipArgs = mutableListOf<String>()
         if (rule.ipIsPrivate) {
@@ -1442,6 +1473,22 @@ internal object HonkDaeCompiler {
             appendLine("    }")
         }
         appendLine("}")
+    }
+
+    private val rustUnsupportedBackrefRegex = Regex("""(?<!\\)\\[1-9]""")
+
+    private fun isValidHonkRegex(pattern: String): Boolean {
+        if (pattern.isBlank()) return false
+        if (
+            pattern.contains("(?=") ||
+            pattern.contains("(?!") ||
+            pattern.contains("(?<=") ||
+            pattern.contains("(?<!") ||
+            rustUnsupportedBackrefRegex.containsMatchIn(pattern)
+        ) {
+            return false
+        }
+        return runCatching { Regex(pattern) }.isSuccess
     }
 
     private fun StringBuilder.appendGroupSection(groups: List<CompiledGroup>) {

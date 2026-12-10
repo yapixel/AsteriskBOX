@@ -22,11 +22,14 @@ internal object HonkDaeGroupImporter {
     private val groupHeaderRegex = Regex("""^([^{}]+?)\s*\{$""")
     private val policyRegex = Regex("""^policy\s*:\s*([A-Za-z0-9_-]+)""")
     private val interruptRegex = Regex("""^interrupt_connections\s*:\s*(true|false)""", RegexOption.IGNORE_CASE)
-    private val nameRegexFilterRegex = Regex("""(!?)\s*name\s*\(\s*regex\s*:\s*(['"])(.*?)\2\s*\)""")
-    private val subtagFilterRegex = Regex("""subtag\s*\(([^)]*)\)""")
-    private val groupFilterRegex = Regex("""group\s*\(([^)]*)\)""")
-    private val nameExactFilterRegex = Regex("""name\s*\(([^)]*)\)""")
+    private val regexArgPrefixRegex = Regex("""^regex\s*:\s*(['"])(.*)\1$""", RegexOption.DOT_MATCHES_ALL)
     private val quotedArgRegex = Regex("""(['"])(.*?)\1""")
+
+    private data class ParsedFilterCall(
+        val negated: Boolean,
+        val name: String,
+        val rawArgs: String,
+    )
 
     private data class ParsedDaeGroup(
         val name: String,
@@ -294,20 +297,21 @@ internal object HonkDaeGroupImporter {
                 }
                 if (line.startsWith("filter:")) {
                     val expr = line.removePrefix("filter:").trim()
-                    for (m in nameRegexFilterRegex.findAll(expr)) {
-                        val negated = m.groupValues[1] == "!"
-                        val pattern = m.groupValues[3]
-                        if (negated) excludeRegexes += pattern else includeRegexes += pattern
-                    }
-                    for (m in subtagFilterRegex.findAll(expr)) {
-                        subtags += extractArgs(m.groupValues[1])
-                    }
-                    for (m in groupFilterRegex.findAll(expr)) {
-                        subgroupNames += extractArgs(m.groupValues[1])
-                    }
-                    val withoutRegex = nameRegexFilterRegex.replace(expr, "")
-                    for (m in nameExactFilterRegex.findAll(withoutRegex)) {
-                        exactNames += extractArgs(m.groupValues[1])
+                    for (call in parseFilterCalls(expr)) {
+                        when (call.name.lowercase()) {
+                            "name" -> {
+                                val trimmedArgs = call.rawArgs.trim()
+                                val regexMatch = regexArgPrefixRegex.matchEntire(trimmedArgs)
+                                if (regexMatch != null) {
+                                    val pattern = regexMatch.groupValues[2]
+                                    if (call.negated) excludeRegexes += pattern else includeRegexes += pattern
+                                } else if (!call.negated) {
+                                    exactNames += extractArgs(trimmedArgs)
+                                }
+                            }
+                            "subtag" -> if (!call.negated) subtags += extractArgs(call.rawArgs)
+                            "group" -> if (!call.negated) subgroupNames += extractArgs(call.rawArgs)
+                        }
                     }
                 }
             }
@@ -319,6 +323,54 @@ internal object HonkDaeGroupImporter {
             }
         }
         return result
+    }
+
+    private fun parseFilterCalls(expr: String): List<ParsedFilterCall> {
+        val calls = mutableListOf<ParsedFilterCall>()
+        var i = 0
+        val n = expr.length
+        while (i < n) {
+            while (i < n && (expr[i].isWhitespace() || expr[i] == '&' || expr[i] == '|')) i++
+            if (i >= n) break
+            var negated = false
+            if (expr[i] == '!') {
+                negated = true
+                i++
+                while (i < n && expr[i].isWhitespace()) i++
+            }
+            val nameStart = i
+            while (i < n && (expr[i].isLetterOrDigit() || expr[i] == '_')) i++
+            val name = expr.substring(nameStart, i)
+            while (i < n && expr[i].isWhitespace()) i++
+            if (name.isEmpty() || i >= n || expr[i] != '(') {
+                if (i == nameStart) i++
+                continue
+            }
+            i++ // skip '('
+            val argsStart = i
+            var parenDepth = 1
+            var inSingle = false
+            var inDouble = false
+            while (i < n && parenDepth > 0) {
+                val ch = expr[i]
+                when {
+                    ch == '\'' && !inDouble -> inSingle = !inSingle
+                    ch == '"' && !inSingle -> inDouble = !inDouble
+                    ch == '(' && !inSingle && !inDouble -> parenDepth++
+                    ch == ')' && !inSingle && !inDouble -> parenDepth--
+                }
+                if (parenDepth > 0) i++
+            }
+            if (parenDepth == 0) {
+                calls += ParsedFilterCall(
+                    negated = negated,
+                    name = name,
+                    rawArgs = expr.substring(argsStart, i),
+                )
+                i++ // skip matching ')'
+            }
+        }
+        return calls
     }
 
     private fun extractArgs(raw: String): List<String> {

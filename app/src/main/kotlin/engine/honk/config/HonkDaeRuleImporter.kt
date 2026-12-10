@@ -20,8 +20,13 @@ internal data class DaeRuleImportResult(
  * routing rules linked to Hurge's selector groups.
  */
 internal object HonkDaeRuleImporter {
-    private val funcCallRegex = Regex("""(!?)\s*([A-Za-z0-9_]+)\s*\(([^)]*)\)""")
     private val safeIpOrCidrRegex = Regex("^[0-9A-Fa-f.:/]+$")
+
+    private data class ParsedFuncCall(
+        val negated: Boolean,
+        val name: String,
+        val rawArgs: String,
+    )
 
     fun seedDefaultRules(appState: AppState): DaeRuleImportResult {
         val defaultDae = buildString {
@@ -123,7 +128,7 @@ internal object HonkDaeRuleImporter {
         outbound: String,
         targetLabel: String,
     ): HurgeRouteRuleState? {
-        val matches = funcCallRegex.findAll(expr).toList()
+        val matches = parseFunctionCalls(expr)
         if (matches.isEmpty()) return null
 
         val domain = mutableListOf<String>()
@@ -145,16 +150,16 @@ internal object HonkDaeRuleImporter {
         var ipVersion = 0
         var invert = false
 
-        if (matches.size == 1 && matches[0].groupValues[1] == "!") {
+        if (matches.size == 1 && matches[0].negated) {
             invert = true
-        } else if (matches.any { it.groupValues[1] == "!" }) {
+        } else if (matches.any { it.negated }) {
             // Compound rules with negated sub-clauses are skipped rather than silently inverted.
             return null
         }
 
         for (match in matches) {
-            val fn = match.groupValues[2].lowercase()
-            val args = splitArgs(match.groupValues[3])
+            val fn = match.name.lowercase()
+            val args = splitArgs(match.rawArgs)
             if (args.isEmpty()) continue
             when (fn) {
                 "domain" -> {
@@ -301,6 +306,54 @@ internal object HonkDaeRuleImporter {
             if (depth == 0) inRouting = false
         }
         return result
+    }
+
+    private fun parseFunctionCalls(expr: String): List<ParsedFuncCall> {
+        val calls = mutableListOf<ParsedFuncCall>()
+        var i = 0
+        val n = expr.length
+        while (i < n) {
+            while (i < n && (expr[i].isWhitespace() || expr[i] == '&' || expr[i] == '|')) i++
+            if (i >= n) break
+            var negated = false
+            if (expr[i] == '!') {
+                negated = true
+                i++
+                while (i < n && expr[i].isWhitespace()) i++
+            }
+            val nameStart = i
+            while (i < n && (expr[i].isLetterOrDigit() || expr[i] == '_')) i++
+            val name = expr.substring(nameStart, i)
+            while (i < n && expr[i].isWhitespace()) i++
+            if (name.isEmpty() || i >= n || expr[i] != '(') {
+                if (i == nameStart) i++
+                continue
+            }
+            i++ // skip '('
+            val argsStart = i
+            var parenDepth = 1
+            var inSingle = false
+            var inDouble = false
+            while (i < n && parenDepth > 0) {
+                val ch = expr[i]
+                when {
+                    ch == '\'' && !inDouble -> inSingle = !inSingle
+                    ch == '"' && !inSingle -> inDouble = !inDouble
+                    ch == '(' && !inSingle && !inDouble -> parenDepth++
+                    ch == ')' && !inSingle && !inDouble -> parenDepth--
+                }
+                if (parenDepth > 0) i++
+            }
+            if (parenDepth == 0) {
+                calls += ParsedFuncCall(
+                    negated = negated,
+                    name = name,
+                    rawArgs = expr.substring(argsStart, i),
+                )
+                i++ // skip matching ')'
+            }
+        }
+        return calls
     }
 
     private fun splitArgs(raw: String): List<String> {
