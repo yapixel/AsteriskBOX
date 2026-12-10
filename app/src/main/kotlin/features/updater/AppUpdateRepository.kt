@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 object AppUpdateRepository {
-    private const val GITHUB_OWNER = "midori01"
+    private const val GITHUB_OWNER = "yapixel"
     private const val GITHUB_REPO = "AsteriskBOX"
     private const val API_BASE = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO"
     private const val RELEASE_TAG = "ci-latest"
