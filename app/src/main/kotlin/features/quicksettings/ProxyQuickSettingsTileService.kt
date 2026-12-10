@@ -356,10 +356,5 @@ class ProxyQuickSettingsTileService : TileService() {
         private fun Context.showToast(message: String) {
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
-
-        /** Runtime broadcasts only refresh a bound tile; the next panel opening reads the rest. */
-        internal fun refreshIfListening() {
-            activeService?.get()?.refreshTile()
-        }
     }
 }

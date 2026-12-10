@@ -4,9 +4,6 @@
 
     <!-- Common -->
     <string name="app_name">Hurge</string>
-    <string name="code_editor_format_content_changed">内容已修改，请重新格式化</string>
-    <string name="code_editor_format_failed">格式化失败，请检查语法</string>
-    <string name="code_editor_format_javascript">格式化 JavaScript</string>
     <string name="code_editor_replace">替换</string>
     <string name="code_editor_replace_all">全部替换</string>
     <string name="code_editor_replace_changed">替换期间内容已更改，请重试。</string>
@@ -30,22 +27,17 @@
     <string name="common_cancel">取消</string>
     <string name="common_clear">清除</string>
     <string name="common_clipboard_empty">剪贴板为空</string>
-    <string name="common_clipboard_unsupported_format">不支持的剪贴板格式</string>
     <string name="common_close">关闭</string>
     <string name="common_copied">已复制</string>
     <string name="common_copy">复制</string>
     <string name="common_default">默认</string>
     <string name="common_delete">删除</string>
-    <string name="common_disabled">已禁用</string>
     <string name="common_edit">编辑</string>
     <string name="common_edit_all">编辑全部</string>
     <string name="common_empty">这里空空的~~~</string>
-    <string name="common_enabled">已启用</string>
-    <string name="common_error_details">%1$s：%2$s</string>
     <string name="common_error_positive_number">必须大于零</string>
     <string name="common_error_required">必填</string>
     <string name="common_error_update_interval">请输入不少于 0.25 小时的数值</string>
-    <string name="common_export_to_clipboard">导出到剪贴板</string>
     <string name="common_import_from_clipboard">从剪贴板导入</string>
     <string name="common_ipv4">IPv4</string>
     <string name="common_ipv6">IPv6</string>
@@ -89,7 +81,7 @@
     <string name="home_hero_vpn_exit">VPN 接管</string>
     <string name="home_hero_vpn_upstream">VPN 前置</string>
     <string name="home_hero_running">运行中</string>
-    <string name="home_requests_endpoint_bypass_empty">VPN 端点绕过已生效，当前流量不经过 sing-box 核心</string>
+    <string name="home_requests_endpoint_bypass_empty">VPN 端点绕过已生效，当前流量不经过核心</string>
     <string name="home_requests_open_full">打开完整连接监控</string>
     <string name="home_requests_sort_newest">最新</string>
     <string name="home_requests_sort_rate">速率</string>
@@ -298,9 +290,6 @@
     <string name="monitor_network_privacy_body">应用会按所选目标向 %1$s 查询出口 IP。选择策略组时，还会向 GeoJS 发送代理节点 IP 查询归属。结果仅保留在内存中。</string>
     <string name="monitor_network_probe_target">测量目标</string>
     <string name="monitor_network_probe_current">当前网络</string>
-    <string name="monitor_network_probe_entry">入口 IP</string>
-    <string name="monitor_network_probe_exit">出口 IP</string>
-    <string name="monitor_network_probe_entry_empty">无入口地址</string>
     <string name="monitor_network_probe_unsupported">当前核心不支持此检测。</string>
     <string name="monitor_network_probe_group_missing">此策略组已不可用。</string>
     <string name="monitor_network_probe_runtime_changed">代理服务已变化，请重新检测。</string>
@@ -386,7 +375,7 @@
     <string name="sing_box_proxies_option_sort_delay">延迟</string>
     <string name="sing_box_proxies_option_sort_name">名称</string>
     <string name="sing_box_proxies_options">代理显示选项</string>
-    <string name="sing_box_proxies_runtime_unavailable">sing-box 运行时尚未就绪</string>
+    <string name="sing_box_proxies_runtime_unavailable">核心运行时尚未就绪</string>
     <string name="sing_box_proxies_search">搜索代理</string>
     <string name="sing_box_proxies_select_failed">切换代理失败</string>
     <string name="sing_box_proxies_service_stopped_summary">请先在「首页」启动服务，启动后即可查看代理选择器。</string>
@@ -397,7 +386,7 @@
     <string name="connection_test_concurrent">测试并发</string>
     <string name="connection_test_ignore_handshake_time">忽略握手时间</string>
     <string name="connection_test_ignore_handshake_time_summary">在 TCP/TLS 握手完成后再开始计时</string>
-    <string name="connection_test_settings_summary">调整 sing-box URL 延迟测试行为</string>
+    <string name="connection_test_settings_summary">调整 URL 延迟测试行为</string>
     <string name="connection_test_settings_title">连接测试</string>
     <string name="connection_test_timeout">测试超时（ms）</string>
     <string name="connection_test_unified_delay">统一延迟</string>
@@ -595,7 +584,7 @@
     <string name="outbound_editor_section_server">服务器</string>
     <string name="outbound_editor_section_server_summary">出站连接的远程服务器</string>
     <string name="outbound_editor_section_tls">TLS</string>
-    <string name="outbound_editor_section_tls_summary">sing-box TLS 与 Reality 客户端选项</string>
+    <string name="outbound_editor_section_tls_summary">TLS 与 Reality 客户端选项</string>
     <string name="outbound_editor_section_transport">V2Ray 传输层</string>
     <string name="outbound_editor_section_transport_summary">可选的 HTTP、WebSocket、QUIC、gRPC 或 HTTPUpgrade 传输</string>
     <string name="outbound_editor_section_transport_plugin_summary">需要 VLESS（Xray）插件。</string>
@@ -789,19 +778,6 @@
     <string name="outbound_group">分组</string>
 
     <!-- Protocol plugins -->
-    <string name="settings_plugins">插件</string>
-    <string name="settings_plugins_summary">运行以独立 APK 分发的协议</string>
-    <string name="plugin_packages_title">协议插件</string>
-    <string name="plugin_installed">已安装</string>
-    <string name="plugin_not_installed">未安装</string>
-    <string name="plugin_installed_summary">%1$s · %2$s</string>
-    <string name="plugin_missing_summary">点击前往下载</string>
-    <string name="plugin_trust_note">插件作为核心的子进程运行，仅识别由 AsteriskBOX、husi、SagerNet、Exclave 或 Matsuri 签名的插件。</string>
-    <string name="plugin_implementations_title">协议实现</string>
-    <string name="plugin_use_plugin">使用 %1$s 插件</string>
-    <string name="plugin_use_hysteria2_summary">替代内置实现，不支持端口跳跃</string>
-    <string name="plugin_use_naive_summary">替代内置实现，不支持 QUIC</string>
-    <string name="plugin_missing_message">未安装 %1$s 插件（%2$s），请在「高级设置 → 插件」中安装后重试</string>
 
     <!-- Selectors -->
     <string name="selector_add">添加选择器</string>
@@ -919,18 +895,10 @@
     <string name="endpoint_search">搜索别名或端点类型</string>
     <string name="endpoint_search_empty">没有匹配的端点</string>
     <string name="endpoint_search_empty_summary">请尝试其他别名或端点类型。</string>
-    <string name="endpoint_type_masque_client">MASQUE Client</string>
-    <string name="endpoint_type_masque_client_summary">通过 HTTP 建立 IP 代理连接（CONNECT-IP）</string>
-    <string name="endpoint_type_openconnect">OpenConnect</string>
-    <string name="endpoint_type_openconnect_summary">连接兼容 AnyConnect 的 VPN 服务器</string>
-    <string name="endpoint_type_openvpn_client">OpenVPN Client</string>
-    <string name="endpoint_type_openvpn_client_summary">使用 OpenVPN 客户端配置建立连接</string>
     <string name="endpoint_type_tailscale">Tailscale</string>
     <string name="endpoint_type_tailscale_summary">将本设备接入 Tailscale 网络</string>
-    <string name="endpoint_type_wireguard">WireGuard</string>
-    <string name="endpoint_type_wireguard_summary">三层 WireGuard 隧道端点</string>
     <string name="settings_endpoint_management">端点管理</string>
-    <string name="settings_endpoint_management_summary">编辑核心 VPN 端点与隧道</string>
+    <string name="settings_endpoint_management_summary">编辑核心端点与隧道</string>
 
     <!-- Subscription groups -->
     <string name="subscription_install_failed">无法导入订阅</string>
@@ -946,19 +914,6 @@
     <string name="settings_sing_box_validation_failed">配置校验未通过，请检查字段后重试</string>
 
     <!-- Override scripts -->
-    <string name="singbox_override_script_debug_copy">复制报告</string>
-    <string name="singbox_override_script_debug_error">错误</string>
-    <string name="singbox_override_script_debug_logs">Console</string>
-    <string name="singbox_override_script_debug_no_logs">没有 console 输出</string>
-    <string name="singbox_override_script_debug_no_output">没有输出 JSON</string>
-    <string name="singbox_override_script_debug_output">输出 JSON</string>
-    <string name="singbox_override_script_debug_run">调试</string>
-    <string name="singbox_override_script_debug_running">调试中…</string>
-    <string name="singbox_override_script_debug_warning">警告</string>
-    <string name="singbox_override_script_debug_title">调试结果</string>
-    <string name="singbox_override_script_enable">启用覆写脚本</string>
-    <string name="singbox_override_script_summary">生成配置后使用 JavaScript 进行覆写</string>
-    <string name="singbox_override_script_title">覆写脚本</string>
 
     <!-- Rule editors -->
     <string name="rule_matcher_auth_user">认证用户</string>
@@ -1221,23 +1176,23 @@
     <string name="routing_rule_type">规则类型</string>
     <string name="routing_rule_type_default">字段匹配</string>
     <string name="routing_rule_type_logical">逻辑组</string>
-    <string name="routing_save_failed">sing-box 拒绝了这条路由规则，请检查匹配字段后重试</string>
+    <string name="routing_save_failed">核心拒绝了这条路由规则，请检查匹配字段后重试</string>
     <string name="routing_settings_auto_detect_interface">自动检测接口</string>
-    <string name="routing_settings_auto_detect_interface_summary">让 sing-box 自动检测默认出站接口</string>
+    <string name="routing_settings_auto_detect_interface_summary">让核心自动检测默认出站接口</string>
     <string name="routing_settings_default_fallback_delay">回退延迟</string>
-    <string name="routing_settings_default_fallback_delay_summary">留空时使用 sing-box 默认值 300ms</string>
+    <string name="routing_settings_default_fallback_delay_summary">留空时使用默认值 300ms</string>
     <string name="routing_settings_default_fallback_network_type">回退网络类型</string>
     <string name="routing_settings_default_fallback_network_type_summary">首选网络不可用时改用的网络</string>
     <string name="routing_settings_default_network_strategy">默认网络策略</string>
     <string name="routing_settings_default_network_strategy_summary">选择连接使用可用网络的方式</string>
     <string name="routing_settings_default_network_type">默认网络类型</string>
     <string name="routing_settings_default_network_type_summary">全部不选时使用核心默认值</string>
-    <string name="routing_settings_duration_invalid">请输入 sing-box 时长，例如 300ms 或 1s</string>
+    <string name="routing_settings_duration_invalid">请输入时长，例如 300ms 或 1s</string>
     <string name="routing_settings_find_process">查找进程</string>
     <string name="routing_settings_find_process_summary">无进程规则时也查找连接所属进程，用于日志记录</string>
     <string name="routing_settings_override_android_vpn">覆盖 Android VPN</string>
     <string name="routing_settings_override_android_vpn_summary">自动检测时允许将 Android VPN 作为上游接口</string>
-    <string name="routing_settings_save_failed">sing-box 拒绝了这些路由设置，请检查字段后重试</string>
+    <string name="routing_settings_save_failed">核心拒绝了这些路由设置，请检查字段后重试</string>
     <string name="routing_settings_section_diagnostics">诊断</string>
     <string name="routing_settings_section_fallback">回退设置</string>
     <string name="routing_settings_section_interface">接口检测</string>
@@ -1260,166 +1215,32 @@
     <string name="managed_preferred_by_empty">没有可提供首选域名的 DNS 服务器</string>
 
     <!-- Run mode and proxy service -->
-    <string name="proxy_error_dialog_copied">已复制到剪贴板</string>
-    <string name="proxy_error_dialog_copy">复制日志</string>
-    <string name="proxy_error_dialog_details">错误详情</string>
-    <string name="proxy_error_dialog_device_info">设备与系统</string>
-    <string name="proxy_error_dialog_diagnostics">建议操作</string>
-    <string name="proxy_error_dialog_mode_title">模式：%1$s</string>
-    <string name="proxy_error_dialog_occurred_at">时间：%1$s</string>
-    <string name="proxy_error_dialog_service_log">启动日志</string>
-    <string name="proxy_error_dialog_title">代理启动失败</string>
     <!-- Proxy error: eBPF socket_assign data plane unavailable (confirmed on kernel 4.19 + KernelSU Next) -->
-    <string name="proxy_error_ebpf_tc_unsupported_explanation">eBPF socket_assign 数据面需要内核支持 veth 设备与 TC 挂载。当前内核拒绝创建 veth pair（内核返回 EOPNOTSUPP）。</string>
-    <string name="proxy_error_ebpf_tc_unsupported_fallback">若 cgroup 也无法启动：进入「设置 → 高级设置」，在「运行模式」中改选 TUN（ROOT）作为备用方案。</string>
-    <string name="proxy_error_ebpf_tc_unsupported_report">上报时请附上上方错误原文，以及 logcat 中 asteriskd / sing-box 相关段落。</string>
-    <string name="proxy_error_ebpf_tc_unsupported_switch">临时方案：进入「设置 → 高级设置」，确认「运行模式」已选择 eBPF（ROOT）；再在「代理设置（eBPF）」中将「数据面」从 socket_assign 改为 cgroup，然后重试。</string>
     <string name="proxy_service_auto_apply_failed">更新内容未能应用到运行中的服务</string>
     <string name="proxy_service_started">代理服务已启动</string>
     <string name="proxy_service_stopped">代理服务已停止</string>
-    <string name="settings_proxy_ebpf">代理设置（eBPF）</string>
-    <string name="settings_proxy_tproxy">代理设置（TPROXY）</string>
-    <string name="settings_proxy_tun">代理设置（TUN）</string>
     <string name="settings_run_mode">运行模式</string>
     <string name="settings_run_mode_ebpf">eBPF</string>
     <string name="settings_run_mode_tproxy">TPROXY</string>
     <string name="settings_run_mode_tun">TUN</string>
 
     <!-- ROOT -->
-    <string name="error_ebpf_root_required">ROOT 权限不可用，无法启动 eBPF 模式</string>
-    <string name="error_ebpf_start_failed">eBPF 模式启动失败：%1$s</string>
-    <string name="error_tproxy_root_required">ROOT 权限不可用，无法启动 TPROXY 模式</string>
-    <string name="error_tproxy_start_failed">TPROXY 模式启动失败：%1$s</string>
-    <string name="error_tun_root_required">ROOT 权限不可用，无法启动 TUN 模式</string>
-    <string name="error_tun_start_failed">TUN 模式启动失败：%1$s</string>
-    <string name="root_foreign_owner_conflict">ROOT 代理服务正被 %1$s 占用，请先在 %1$s 中停止服务后重试。</string>
-    <string name="settings_app_list_enhancement">应用名单增强</string>
-    <string name="settings_app_list_enhancement_summary">按应用名单分流系统 DNS，并隔离缓存</string>
-    <string name="error_app_list_enhancement_private_dns">请关闭私人 DNS 后再使用应用名单增强</string>
-    <string name="settings_ebpf_data_plane">数据面</string>
-    <string name="settings_ebpf_dns_disabled">本地 DNS 已关闭，DNS 模式为 off。</string>
-    <string name="settings_ebpf_dns_mode">DNS 模式</string>
-    <string name="settings_ebpf_endpoint_connected_bypass">连接端点绕过</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_enable">启用端点绕过</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_ip_cidr">IP/CIDR</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_ip_cidr_empty">未配置 IP/CIDR</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_port">端口</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_port_empty">未配置端口</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_requires_tc">仅支持 socket_assign 数据面</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr">绕过目标 IP/CIDR</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr_empty">未配置绕过 IP/CIDR</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr_invalid">请输入有效的 IP 地址或 CIDR 网段</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr_summary">直接绕过 eBPF 拦截的目标 IP 或网段（如 192.168.1.0/24、10.0.0.1）</string>
-    <string name="settings_ebpf_local_bypass_port">绕过目标端口</string>
-    <string name="settings_ebpf_local_bypass_port_empty">未配置绕过端口</string>
-    <string name="settings_ebpf_local_bypass_port_invalid">端口范围必须在 1 到 65535 之间</string>
-    <string name="settings_ebpf_local_bypass_port_summary">直接绕过 eBPF 拦截的目标端口（如 22、8022）</string>
-    <string name="settings_ebpf_local_bypass_private_address">绕过私有地址</string>
-    <string name="settings_ebpf_local_bypass_private_address_short">私有地址</string>
-    <string name="settings_ebpf_local_bypass_private_address_summary">在内核中直接放行私有及保留网段（10/8、172.16/12、192.168/16 等）</string>
-    <string name="settings_ebpf_local_data_plane_summary">socket_assign 接管接口流量；cgroup 接管 socket</string>
-    <string name="settings_ebpf_local_dns_mode_summary">hijack 接管 53 端口；respect_policy 遵循应用筛选</string>
-    <string name="settings_ebpf_shared_data_plane_summary">socket_assign 使用透明监听器；packet_rewrite 改写以太网报文。</string>
-    <string name="settings_ebpf_shared_dns_mode_summary">hijack 接管 53 端口；respect_policy 遵循客户端筛选。</string>
     <string name="settings_start_on_boot">开机自启</string>
     <string name="settings_root_boot_script_failed">开机自启设置失败</string>
-    <string name="settings_root_boot_script_summary">生成 service.d 启动脚本</string>
-    <string name="settings_root_ebpf_bypass_direct_cidrs">绕过直连地址</string>
-    <string name="settings_root_ebpf_bypass_direct_cidrs_summary">默认为中国地址列表，可在「资源管理」中调整</string>
-    <string name="settings_root_ebpf_bypass_private_addresses">绕过私有地址</string>
-    <string name="settings_root_ebpf_bypass_private_addresses_summary">私有地址不经过代理核心</string>
-    <string name="settings_root_ebpf_matcher">使用 eBPF 匹配器</string>
-    <string name="settings_root_ebpf_matcher_summary">提升大应用清单性能，支持地址过滤</string>
-    <string name="settings_root_ipv6_disabler">禁用系统 IPv6</string>
-    <string name="settings_root_ipv6_disabler_summary">防止 WebRTC 泄露 IPv6 地址</string>
     <string name="settings_root_required">获取 ROOT 权限失败</string>
 
     <!-- Enhancement module -->
-    <string name="enhancement_module_acknowledge">知道了</string>
-    <string name="enhancement_module_apk_install_failed">刷入失败，请检查错误输出。可尝试导出本应用，将 .apk 后缀改为 .zip，在 ROOT 管理器中刷入</string>
-    <string name="enhancement_module_failed">模块操作失败。请检查 ROOT 管理器，确认 Zygisk Next 已安装且启用后重试</string>
-    <string name="enhancement_module_incompatible">当前运行的增强模块不支持此运行环境</string>
-    <string name="enhancement_module_install_output_waiting">等待刷入输出…</string>
-    <string name="enhancement_module_install_title">刷入增强模块</string>
-    <string name="enhancement_module_installing">正在安装增强模块…</string>
-    <string name="enhancement_module_invalid_module">无法读取有效的增强模块运行信息</string>
-    <string name="enhancement_module_invalid_package">当前应用安装包缺少有效的增强模块元数据或适合此设备的原生库</string>
-    <string name="enhancement_module_manager_unsupported">未找到可用的 Magisk、KernelSU 或 APatch 模块安装命令</string>
-    <string name="enhancement_module_missing">未检测到可用增强模块，可安装或重新安装后重启</string>
-    <string name="enhancement_module_reboot">增强模块已安装或更新，需重启设备</string>
-    <string name="enhancement_module_reboot_action">重启</string>
-    <string name="enhancement_module_reboot_failed">无法重启设备，请手动重启。</string>
-    <string name="enhancement_module_root_denied">ROOT 授权被拒绝。请授权后重试</string>
-    <string name="enhancement_module_timeout">模块操作超时。请检查 ROOT 管理器后重试</string>
-    <string name="enhancement_module_title">增强模块</string>
-    <string name="enhancement_module_update_available">当前应用提供增强模块更新。请更新并重启设备后再使用应用名单增强</string>
 
     <!-- TUN -->
-    <string name="settings_tun">TUN 设置</string>
-    <string name="settings_tun_bypass_rule_sets_description">此处仅所选规则集中的 IP CIDR 会绕过流量接管，域名规则不生效</string>
-    <string name="settings_tun_bypass_rule_sets_picker_title">规则集</string>
-    <string name="settings_tun_bypass_rule_sets_summary_none">未选择规则集</string>
-    <string name="settings_tun_bypass_rule_sets_summary_selected">已选择：{ruleSets}</string>
-    <string name="settings_tun_dns_invalid">VPN DNS 必须为数值形式的 IPv4 或 IPv6 地址</string>
-    <string name="settings_tun_ipv4_cidr">IPv4 CIDR</string>
-    <string name="settings_tun_ipv4_cidr_invalid">无效 IPv4 CIDR</string>
-    <string name="settings_tun_ipv6_cidr">IPv6 CIDR</string>
-    <string name="settings_tun_ipv6_cidr_invalid">无效 IPv6 CIDR</string>
-    <string name="settings_tun_mtu">MTU</string>
-    <string name="settings_tun_mtu_invalid">MTU 范围应为 1280–65535</string>
-    <string name="settings_tun_summary">MTU {mtu}，VPN DNS {vpnDns}，IPv4 {ipv4}，IPv6 {ipv6}</string>
-    <string name="settings_tun_summary_without_dns">MTU {mtu}，IPv4 {ipv4}，IPv6 {ipv6}</string>
-    <string name="settings_tun_vpn_dns">VPN DNS</string>
 
     <!-- Local proxy -->
-    <string name="settings_local_proxy">本地代理设置</string>
-    <string name="settings_local_proxy_dynamic_port">动态本地代理端口</string>
-    <string name="settings_local_proxy_dynamic_port_summary">启动服务时自动选择可用端口</string>
-    <string name="settings_local_proxy_listen_all_interfaces">监听全部网络接口</string>
-    <string name="settings_local_proxy_listen_all_interfaces_summary">绑定到 0.0.0.0，允许外部设备连接</string>
-    <string name="settings_local_proxy_password">本地代理密码</string>
-    <string name="settings_local_proxy_port">本地代理端口</string>
     <string name="settings_local_proxy_port_invalid">端口范围应为 1–65535</string>
-    <string name="settings_local_proxy_summary_all_interfaces">0.0.0.0:{port}</string>
-    <string name="settings_local_proxy_summary_fixed">127.0.0.1:{port}</string>
-    <string name="settings_local_proxy_summary_tproxy">透明代理端口 {port}</string>
-    <string name="settings_local_proxy_username">本地代理用户名</string>
-    <string name="settings_transparent_proxy_port">透明代理端口</string>
 
     <!-- Tethering -->
-    <string name="settings_external_interfaces">网络共享设置</string>
-    <string name="settings_external_interfaces_bluetooth">蓝牙网络共享</string>
-    <string name="settings_external_interfaces_ethernet">以太网网络共享</string>
-    <string name="settings_external_interfaces_none">未启用</string>
-    <string name="settings_external_interfaces_selected">已启用：{interfaces}</string>
-    <string name="settings_external_interfaces_summary">选择允许外部入站流量的网络共享类型</string>
-    <string name="settings_external_interfaces_usb">USB 网络共享</string>
-    <string name="settings_external_interfaces_wifi">Wi-Fi 热点</string>
-    <string name="settings_tun_shared_network">网络共享设置</string>
-    <string name="settings_tun_shared_network_description">每项填写一个实际的下游接口名（如 ap0、rndis0、rmnet0 或 ppp0）。不支持通配符和 loopback。</string>
-    <string name="settings_tun_shared_network_empty">尚未配置下游接口</string>
-    <string name="settings_tun_shared_network_input">下游接口名称</string>
-    <string name="settings_tun_shared_network_invalid">无效的接口名</string>
-    <string name="settings_tun_shared_network_none">未启用</string>
-    <string name="settings_tun_shared_network_selected">已配置 {count} 个接口</string>
 
     <!-- Interface exclusions -->
-    <string name="settings_ignored_interfaces">忽略接口设置</string>
-    <string name="settings_ignored_interfaces_empty">尚未配置忽略接口</string>
-    <string name="settings_ignored_interfaces_input">接口名称</string>
-    <string name="settings_ignored_interfaces_invalid">请使用 1–15 个字母、数字、_、. 或 -。+ 仅可出现一次且必须位于末尾。</string>
-    <string name="settings_ignored_interfaces_none">未选择</string>
-    <string name="settings_ignored_interfaces_selected">已选择：{interfaces}</string>
-    <string name="settings_ignored_interfaces_summary">每项输入一个接口名称。在末尾添加 + 可匹配前缀，例如 wlan+。</string>
 
     <!-- Private addresses -->
-    <string name="settings_private_addresses">私有地址设置</string>
-    <string name="settings_private_addresses_empty">还没有添加 CIDR 地址</string>
-    <string name="settings_private_addresses_input">CIDR 地址</string>
-    <string name="settings_private_addresses_invalid">无效 CIDR</string>
-    <string name="settings_private_addresses_none">未配置</string>
-    <string name="settings_private_addresses_selected">已配置 {count} 条</string>
-    <string name="settings_private_addresses_summary">私有地址不会进入代理核心，若需要请添加到下方</string>
 
     <!-- IPv6 -->
     <string name="settings_ipv6_prefer">IPv6 优先</string>
@@ -1427,10 +1248,6 @@
     <string name="settings_ipv6_summary">启用 IPv6 支持</string>
 
     <!-- Sniffing -->
-    <string name="settings_sniffer">协议嗅探</string>
-    <string name="settings_sniffer_duration_invalid">请输入有效时长，例如 300ms 或 1s</string>
-    <string name="settings_sniffer_enable">启用协议嗅探</string>
-    <string name="settings_sniffer_enable_summary">在路由规则前添加 sing-box 嗅探动作</string>
     <string name="settings_sniffer_protocol_bittorrent">BitTorrent</string>
     <string name="settings_sniffer_protocol_dns">DNS</string>
     <string name="settings_sniffer_protocol_dtls">DTLS</string>
@@ -1441,53 +1258,8 @@
     <string name="settings_sniffer_protocol_ssh">SSH</string>
     <string name="settings_sniffer_protocol_stun">STUN</string>
     <string name="settings_sniffer_protocol_tls">TLS</string>
-    <string name="settings_sniffer_protocols">启用的嗅探器</string>
-    <string name="settings_sniffer_protocols_empty">至少选择一个嗅探器</string>
-    <string name="settings_sniffer_protocols_summary">HTTP、TLS 和 QUIC 可提取目标域名，其他嗅探器可增强基于协议的路由。</string>
-    <string name="settings_sniffer_section_behavior">行为</string>
-    <string name="settings_sniffer_section_protocols">嗅探器</string>
-    <string name="settings_sniffer_section_timing">超时设置</string>
-    <string name="settings_sniffer_summary_disabled">已关闭</string>
-    <plurals name="settings_sniffer_summary_enabled">
-        <item quantity="other">已启用 %1$d 个嗅探器，超时 %2$s</item>
-    </plurals>
-    <string name="settings_sniffer_timeout">嗅探超时</string>
-    <string name="settings_sniffer_timeout_summary">sing-box 等待协议识别的最长时间，官方默认值为 300ms。</string>
 
     <!-- Service control -->
-    <string name="settings_service_control">服务控制</string>
-    <string name="settings_service_control_basic">基础</string>
-    <string name="settings_service_control_bssid_invalid">请输入形如 00:11:22:33:44:55 的 BSSID</string>
-    <string name="settings_service_control_bssids">BSSID 列表</string>
-    <string name="settings_service_control_bssids_empty">留空表示任意 BSSID</string>
-    <string name="settings_service_control_connect_start">连接 Wi-Fi 时启动</string>
-    <string name="settings_service_control_connect_stop">连接 Wi-Fi 时停止</string>
-    <string name="settings_service_control_cron_hint">五段数字 Linux cron：分 时 日 月 周；支持 *、逗号、范围和步进。</string>
-    <string name="settings_service_control_cron_invalid">请输入有效的五段数字 cron 表达式</string>
-    <string name="settings_service_control_disconnect_start">断开 Wi-Fi 时启动</string>
-    <string name="settings_service_control_disconnect_stop">断开 Wi-Fi 时停止</string>
-    <string name="settings_service_control_doze_note">定时器不会唤醒设备。若 Android 挂起进程，恢复后会补执行最近一次错过的操作；启停同时到期时以停止为准。</string>
-    <string name="settings_service_control_enable">启用服务控制</string>
-    <string name="settings_service_control_enable_summary">代理服务停止后保持 asteriskd 常驻</string>
-    <string name="settings_service_control_keyguard">锁屏控制</string>
-    <string name="settings_service_control_keyguard_enable">启用锁屏控制</string>
-    <string name="settings_service_control_lock_start">锁屏时启动</string>
-    <string name="settings_service_control_lock_stop">锁屏时停止</string>
-    <string name="settings_service_control_match_note">SSID 与 BSSID 使用「或」匹配；两个列表均为空时匹配任意 Wi-Fi。</string>
-    <string name="settings_service_control_save_failed">服务控制应用失败，编辑内容已保留。</string>
-    <string name="settings_service_control_saving">正在重启…</string>
-    <string name="settings_service_control_schedule">定时控制</string>
-    <string name="settings_service_control_schedule_enable">启用定时控制</string>
-    <string name="settings_service_control_ssid_invalid">SSID 必须为 1–32 个 UTF-8 字节</string>
-    <string name="settings_service_control_ssids">SSID 列表</string>
-    <string name="settings_service_control_ssids_empty">留空表示任意 SSID</string>
-    <string name="settings_service_control_start_cron">服务启动时间</string>
-    <string name="settings_service_control_stop_cron">服务停止时间</string>
-    <string name="settings_service_control_summary">根据条件自动启停代理服务</string>
-    <string name="settings_service_control_unlock_start">解锁时启动</string>
-    <string name="settings_service_control_unlock_stop">解锁时停止</string>
-    <string name="settings_service_control_wifi">Wi-Fi 控制</string>
-    <string name="settings_service_control_wifi_enable">启用 Wi-Fi 控制</string>
 
     <!-- Broadcast control -->
     <string name="broadcast_update_notification_title">正在更新订阅和资源</string>
@@ -1495,11 +1267,6 @@
     <string name="settings_broadcast_control_summary">允许外部广播控制应用服务</string>
 
     <!-- Statistics notifications -->
-    <string name="proxy_traffic_stats_notification_channel">代理统计</string>
-    <string name="proxy_traffic_stats_notification_speed">速度：↑ %1$s / ↓ %2$s</string>
-    <string name="proxy_traffic_stats_notification_traffic">流量：↑ %1$s / ↓ %2$s</string>
-    <string name="settings_traffic_stats_notification">显示统计数据</string>
-    <string name="settings_traffic_stats_notification_summary">在通知和状态栏中显示当前速度和累计流量</string>
 
     <!-- Quick settings tile -->
     <string name="quick_settings_tile_processing">正在处理…</string>
@@ -1508,43 +1275,13 @@
     <string name="quick_settings_tile_toggle_failed">代理切换失败</string>
 
     <!-- Proxy apps -->
-    <string name="proxy_app_list_clear_done">已清空</string>
-    <string name="proxy_app_list_clear_selection">清空</string>
     <string name="proxy_app_list_entry_summary">{package}</string>
-    <string name="proxy_app_list_fake_dns_requires_global">ROOT 模式开启 FakeIP 时仅支持全应用模式</string>
-    <string name="proxy_app_list_help">帮助</string>
-    <string name="proxy_app_list_help_blacklist">黑名单模式：仅名单中的应用不使用代理，其他应用均使用代理。</string>
-    <string name="proxy_app_list_help_global">全应用模式：所有应用均使用代理。</string>
-    <string name="proxy_app_list_help_title">分应用代理模式</string>
-    <string name="proxy_app_list_help_whitelist">白名单模式：仅名单中的应用使用代理，其他应用均不使用代理。</string>
-    <string name="proxy_app_list_import_clipboard_message">检测到 {count} 个应用，请选择导入方式</string>
-    <string name="proxy_app_list_import_clipboard_title">导入应用名单</string>
-    <string name="proxy_app_list_import_invalid_entry">应用名单条目无效</string>
-    <string name="proxy_app_list_import_invalid_user">应用用户 ID 无效</string>
-    <string name="proxy_app_list_import_no_valid_apps">未发现有效应用</string>
-    <string name="proxy_app_list_import_unsupported_mode">不支持的应用名单模式</string>
-    <string name="proxy_app_list_imported">已导入 {count} 个应用</string>
-    <string name="proxy_app_list_invert_done">已反选</string>
-    <string name="proxy_app_list_invert_selection">反选</string>
     <string name="proxy_app_list_load_failed">应用列表加载失败</string>
     <string name="proxy_app_list_loading">正在加载应用列表…</string>
-    <string name="proxy_app_list_mode_blacklist">黑名单模式</string>
-    <string name="proxy_app_list_mode_global">全应用模式</string>
-    <string name="proxy_app_list_mode_whitelist">白名单模式</string>
     <string name="proxy_app_list_pick_installed_apps">从已安装应用中选择</string>
     <string name="proxy_app_list_picker_title">选择应用</string>
-    <string name="proxy_app_list_scan_china_apps">扫描中国应用</string>
-    <string name="proxy_app_list_scan_china_done">已扫描 %1$d 个应用，发现 %2$d 个中国应用</string>
-    <string name="proxy_app_list_scan_china_no_match">已扫描 {scanned} 个应用，未发现中国应用</string>
-    <string name="proxy_app_list_scan_china_progress">已扫描 %1$d / %2$d，命中 %3$d</string>
-    <string name="proxy_app_list_scan_china_skipped_global">全应用模式下已跳过</string>
     <string name="proxy_app_list_search_label">搜索应用名称</string>
     <string name="proxy_app_list_show_system_apps">显示系统应用</string>
-    <string name="proxy_app_list_selected_apps">已选应用（%1$d）</string>
-    <string name="proxy_app_list_title">分应用代理</string>
-    <string name="proxy_app_list_user_space">用户 %1$d</string>
-    <string name="proxy_app_list_user_space_with_count">%1$s（%2$d）</string>
-    <string name="settings_app_management_summary">选择哪些应用使用代理以及代理方式</string>
 
     <!-- Resource management -->
     <string name="error_resource_file_picker_missing">资源文件选择器未注册</string>
@@ -1564,8 +1301,6 @@
     <string name="settings_resource_files_auto_update_interval">更新周期（小时）</string>
     <string name="settings_resource_files_auto_update_summary">联网时定期更新资源文件</string>
     <string name="settings_resource_files_auto_update_title">资源自动更新</string>
-    <string name="settings_resource_files_core_auto_update_summary">将带远程链接的规则集交由 sing-box 内核在后台按周期自动更新（无需打开 App；仅对远程 .srs/.json 规则集生效）</string>
-    <string name="settings_resource_files_core_auto_update_title">由内核自动更新规则集</string>
     <string name="settings_resource_files_catalog_add_selected">添加 %1$d 个</string>
     <string name="settings_resource_files_catalog_added">已添加并下载 {count} 个资源文件</string>
     <string name="settings_resource_files_catalog_conflicts_skipped">已忽略 {count} 个同名资源文件</string>
@@ -1580,7 +1315,6 @@
         <item quantity="other">共 %1$d 个文件</item>
     </plurals>
     <string name="settings_resource_files_catalog_title">%1$s 资源</string>
-    <string name="settings_resource_files_core_files">核心文件</string>
     <string name="settings_resource_files_custom_file">自定义资源文件</string>
     <string name="settings_resource_files_custom_name">文件名</string>
     <string name="settings_resource_files_custom_name_duplicate">文件名已被占用</string>
@@ -1605,11 +1339,9 @@
     <plurals name="settings_resource_files_overview_ready">
         <item quantity="other">%1$d/%2$d 已就绪 · %3$s</item>
     </plurals>
-    <string name="settings_resource_files_preview">预览</string>
     <string name="settings_resource_files_ready">已就绪</string>
     <string name="settings_resource_files_replaced">{name} 已替换</string>
     <string name="settings_resource_files_restored">{name} 已恢复为内置文件</string>
-    <string name="settings_resource_files_root_only">仅用于 ROOT 运行模式</string>
     <string name="settings_resource_files_size">大小 {size}</string>
     <string name="settings_resource_files_size_and_references">引用 %2$d · 大小 %1$s</string>
     <string name="settings_resource_files_source">更新来源</string>
@@ -1646,7 +1378,6 @@
     <string name="settings_resource_json_editor_title">修改 JSON 规则集</string>
     <string name="settings_resource_management">资源管理</string>
     <string name="settings_resource_management_summary">管理核心文件与 GEO 资源文件</string>
-    <string name="settings_resource_rule_set_preview_failed">无法预览该规则集</string>
 
     <!-- Backup and restore -->
     <string name="error_backup_file_creator_missing">备份文件创建请求器未注册</string>
@@ -1714,9 +1445,6 @@
     <string name="settings_theme_color">强调色</string>
     <string name="settings_network_activity_style">网络活动图表</string>
     <string name="settings_navigation_bar_style">导航栏样式</string>
-    <string name="settings_main_switch_location">主开关位置</string>
-    <string name="option_main_switch_navigation_bar">导航栏</string>
-    <string name="option_main_switch_home_card">首页卡片</string>
     <string name="settings_auto_hide_navigation_bar">自动隐藏导航栏</string>
     <string name="settings_auto_hide_navigation_bar_summary">开启后上滑页面自动隐藏底部导航栏</string>
     <string name="theme_color_blue">默认蓝</string>
@@ -1800,8 +1528,6 @@
     <string name="update_error_signature_mismatch">下载的安装包签名与已安装应用不一致</string>
     <string name="update_error_version_mismatch">下载的安装包版本 (%1$d) 与发布版本 (%2$d) 不一致</string>
     <string name="update_error_cannot_install">无法启动安装程序：%1$s</string>
-    <string name="settings_dynamic_vpn_tether_bypass_title">热点优先跟随系统 VPN</string>
-    <string name="settings_dynamic_vpn_tether_bypass_summary">系统 VPN 连接时热点流量自动切换至该 VPN 出口，断开后无缝回落至 sing-box 代理</string>
 
     <!-- Hurge engine and atpd supervisor -->
     <string name="settings_honk_engine">honk 内核</string>

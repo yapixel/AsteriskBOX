@@ -164,14 +164,8 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Completes a ROOT proxy operation from Quick Settings, or stops the proxy from the traffic notification." />
+                android:value="Completes a ROOT proxy operation started from Quick Settings." />
         </service>
-
-        <!-- Receives runtime events from the ROOT supervisor to refresh a listening tile.
-             Closed tiles read the current status when the panel next opens; only root can deliver here. -->
-        <receiver
-            android:name="features.quicksettings.QuickSettingsTileRefreshReceiver"
-            android:exported="false" />
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

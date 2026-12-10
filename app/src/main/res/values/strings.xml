@@ -4,9 +4,6 @@
 
     <!-- Common -->
     <string name="app_name">Hurge</string>
-    <string name="code_editor_format_content_changed">Content changed. Format again.</string>
-    <string name="code_editor_format_failed">Formatting failed. Check the syntax.</string>
-    <string name="code_editor_format_javascript">Format JavaScript</string>
     <string name="code_editor_replace">Replace</string>
     <string name="code_editor_replace_all">Replace all</string>
     <string name="code_editor_replace_changed">Content changed during replacement. Try again.</string>
@@ -30,22 +27,17 @@
     <string name="common_cancel">Cancel</string>
     <string name="common_clear">Clear</string>
     <string name="common_clipboard_empty">Clipboard is empty</string>
-    <string name="common_clipboard_unsupported_format">Unsupported clipboard format</string>
     <string name="common_close">Close</string>
     <string name="common_copied">Copied</string>
     <string name="common_copy">Copy</string>
     <string name="common_default">Default</string>
     <string name="common_delete">Delete</string>
-    <string name="common_disabled">Disabled</string>
     <string name="common_edit">Edit</string>
     <string name="common_edit_all">Edit all</string>
     <string name="common_empty">Nothing here yet~~~</string>
-    <string name="common_enabled">Enabled</string>
-    <string name="common_error_details">%1$s: %2$s</string>
     <string name="common_error_positive_number">Must be greater than zero</string>
     <string name="common_error_required">Required</string>
     <string name="common_error_update_interval">Enter at least 0.25 hours</string>
-    <string name="common_export_to_clipboard">Export to clipboard</string>
     <string name="common_import_from_clipboard">Import from clipboard</string>
     <string name="common_ipv4">IPv4</string>
     <string name="common_ipv6">IPv6</string>
@@ -89,7 +81,7 @@
     <string name="home_hero_vpn_exit">VPN Active</string>
     <string name="home_hero_vpn_upstream">VPN Upstream</string>
     <string name="home_hero_running">Running</string>
-    <string name="home_requests_endpoint_bypass_empty">VPN endpoint bypass is active; traffic bypasses the sing-box core</string>
+    <string name="home_requests_endpoint_bypass_empty">VPN endpoint bypass is active; traffic bypasses the core</string>
     <string name="home_requests_open_full">Open full connections monitor</string>
     <string name="home_requests_sort_newest">Newest</string>
     <string name="home_requests_sort_rate">Rate</string>
@@ -301,9 +293,6 @@
     <string name="monitor_network_privacy_body">The app contacts %1$s through the selected target to check your exit IP. Selecting a proxy group also sends the node IP to GeoJS for an ownership lookup. Results stay in memory.</string>
     <string name="monitor_network_probe_target">Measurement target</string>
     <string name="monitor_network_probe_current">Current network</string>
-    <string name="monitor_network_probe_entry">Entry IP</string>
-    <string name="monitor_network_probe_exit">Exit IP</string>
-    <string name="monitor_network_probe_entry_empty">No entry address</string>
     <string name="monitor_network_probe_unsupported">The running core does not support this test.</string>
     <string name="monitor_network_probe_group_missing">This group is no longer available.</string>
     <string name="monitor_network_probe_runtime_changed">The proxy service changed. Run the test again.</string>
@@ -389,7 +378,7 @@
     <string name="sing_box_proxies_option_sort_delay">Delay</string>
     <string name="sing_box_proxies_option_sort_name">Name</string>
     <string name="sing_box_proxies_options">Proxy display options</string>
-    <string name="sing_box_proxies_runtime_unavailable">sing-box runtime is not ready</string>
+    <string name="sing_box_proxies_runtime_unavailable">Core runtime is not ready</string>
     <string name="sing_box_proxies_search">Search proxies</string>
     <string name="sing_box_proxies_select_failed">Failed to switch proxy</string>
     <string name="sing_box_proxies_service_stopped_summary">Start the service from Home to view proxy selectors.</string>
@@ -400,7 +389,7 @@
     <string name="connection_test_concurrent">Test concurrency</string>
     <string name="connection_test_ignore_handshake_time">Ignore handshake time</string>
     <string name="connection_test_ignore_handshake_time_summary">Start the timer after the TCP/TLS handshake completes</string>
-    <string name="connection_test_settings_summary">Tune how the sing-box URL test measures delay</string>
+    <string name="connection_test_settings_summary">Tune how the URL test measures delay</string>
     <string name="connection_test_settings_title">Connection test</string>
     <string name="connection_test_timeout">Test timeout (ms)</string>
     <string name="connection_test_unified_delay">Unified delay</string>
@@ -604,7 +593,7 @@
     <string name="outbound_editor_section_server">Server</string>
     <string name="outbound_editor_section_server_summary">Remote endpoint used by this outbound</string>
     <string name="outbound_editor_section_tls">TLS</string>
-    <string name="outbound_editor_section_tls_summary">sing-box TLS and Reality client options</string>
+    <string name="outbound_editor_section_tls_summary">TLS and Reality client options</string>
     <string name="outbound_editor_section_transport">V2Ray transport</string>
     <string name="outbound_editor_section_transport_summary">Optional HTTP, WebSocket, QUIC, gRPC, or HTTPUpgrade transport</string>
     <string name="outbound_editor_section_transport_plugin_summary">Requires the VLESS (Xray) plugin.</string>
@@ -798,19 +787,6 @@
     <string name="outbound_group">Group</string>
 
     <!-- Protocol plugins -->
-    <string name="settings_plugins">Plugins</string>
-    <string name="settings_plugins_summary">Run protocols shipped as separate APKs</string>
-    <string name="plugin_packages_title">Protocol plugins</string>
-    <string name="plugin_installed">Installed</string>
-    <string name="plugin_not_installed">Not installed</string>
-    <string name="plugin_installed_summary">%1$s · %2$s</string>
-    <string name="plugin_missing_summary">Tap to download</string>
-    <string name="plugin_trust_note">Plugins run as child processes of the core. Only plugins signed by AsteriskBOX, husi, SagerNet, Exclave or Matsuri are recognized.</string>
-    <string name="plugin_implementations_title">Protocol implementations</string>
-    <string name="plugin_use_plugin">Use the %1$s plugin</string>
-    <string name="plugin_use_hysteria2_summary">Replaces the built-in implementation; port hopping is not supported</string>
-    <string name="plugin_use_naive_summary">Replaces the built-in implementation; QUIC is not supported</string>
-    <string name="plugin_missing_message">The %1$s plugin (%2$s) is not installed. Install it from Advanced settings → Plugins and try again.</string>
 
     <!-- Selectors -->
     <string name="selector_add">Add selector</string>
@@ -933,18 +909,10 @@
     <string name="endpoint_search">Search remarks or endpoint type</string>
     <string name="endpoint_search_empty">No matching endpoints</string>
     <string name="endpoint_search_empty_summary">Try other remarks or an endpoint type.</string>
-    <string name="endpoint_type_masque_client">MASQUE Client</string>
-    <string name="endpoint_type_masque_client_summary">Connect using IP proxying over HTTP (CONNECT-IP)</string>
-    <string name="endpoint_type_openconnect">OpenConnect</string>
-    <string name="endpoint_type_openconnect_summary">Connect to an AnyConnect-compatible VPN server</string>
-    <string name="endpoint_type_openvpn_client">OpenVPN Client</string>
-    <string name="endpoint_type_openvpn_client_summary">Connect using an OpenVPN client profile</string>
     <string name="endpoint_type_tailscale">Tailscale</string>
     <string name="endpoint_type_tailscale_summary">Connect this device to a Tailscale network</string>
-    <string name="endpoint_type_wireguard">WireGuard</string>
-    <string name="endpoint_type_wireguard_summary">Layer 3 WireGuard tunnel endpoint</string>
     <string name="settings_endpoint_management">Endpoint management</string>
-    <string name="settings_endpoint_management_summary">Edit core VPN endpoints and tunnels</string>
+    <string name="settings_endpoint_management_summary">Edit core endpoints and tunnels</string>
 
     <!-- Subscription groups -->
     <string name="subscription_install_failed">Unable to import subscription</string>
@@ -960,19 +928,6 @@
     <string name="settings_sing_box_validation_failed">Configuration validation failed. Check the fields and try again.</string>
 
     <!-- Override scripts -->
-    <string name="singbox_override_script_debug_copy">Copy report</string>
-    <string name="singbox_override_script_debug_error">Error</string>
-    <string name="singbox_override_script_debug_logs">Console</string>
-    <string name="singbox_override_script_debug_no_logs">No console output</string>
-    <string name="singbox_override_script_debug_no_output">No output JSON</string>
-    <string name="singbox_override_script_debug_output">Output JSON</string>
-    <string name="singbox_override_script_debug_run">Debug</string>
-    <string name="singbox_override_script_debug_running">Debugging…</string>
-    <string name="singbox_override_script_debug_warning">Warning</string>
-    <string name="singbox_override_script_debug_title">Debug results</string>
-    <string name="singbox_override_script_enable">Enable override script</string>
-    <string name="singbox_override_script_summary">Override the generated configuration with JavaScript</string>
-    <string name="singbox_override_script_title">Override script</string>
 
     <!-- Rule editors -->
     <string name="rule_matcher_auth_user">Authenticated user</string>
@@ -1239,23 +1194,23 @@
     <string name="routing_rule_type">Rule type</string>
     <string name="routing_rule_type_default">Match fields</string>
     <string name="routing_rule_type_logical">Logical group</string>
-    <string name="routing_save_failed">sing-box rejected this routing rule. Check its match fields and try again.</string>
+    <string name="routing_save_failed">The core rejected this routing rule. Check its match fields and try again.</string>
     <string name="routing_settings_auto_detect_interface">Auto-detect interface</string>
-    <string name="routing_settings_auto_detect_interface_summary">Let sing-box detect the default outbound interface</string>
+    <string name="routing_settings_auto_detect_interface_summary">Let the core detect the default outbound interface</string>
     <string name="routing_settings_default_fallback_delay">Fallback delay</string>
-    <string name="routing_settings_default_fallback_delay_summary">Leave empty to use the sing-box default of 300ms</string>
+    <string name="routing_settings_default_fallback_delay_summary">Leave empty to use the default of 300ms</string>
     <string name="routing_settings_default_fallback_network_type">Fallback network types</string>
     <string name="routing_settings_default_fallback_network_type_summary">Networks to try after the preferred network is unavailable</string>
     <string name="routing_settings_default_network_strategy">Default network strategy</string>
     <string name="routing_settings_default_network_strategy_summary">Choose how connections select an available network</string>
     <string name="routing_settings_default_network_type">Default network types</string>
     <string name="routing_settings_default_network_type_summary">Leave all unselected to use the core default</string>
-    <string name="routing_settings_duration_invalid">Enter a sing-box duration, such as 300ms or 1s</string>
+    <string name="routing_settings_duration_invalid">Enter a duration, such as 300ms or 1s</string>
     <string name="routing_settings_find_process">Find process</string>
     <string name="routing_settings_find_process_summary">Also find the owning process for logging when no process rule requires it</string>
     <string name="routing_settings_override_android_vpn">Override Android VPN</string>
     <string name="routing_settings_override_android_vpn_summary">Accept Android VPN as the upstream interface during automatic detection</string>
-    <string name="routing_settings_save_failed">sing-box rejected these route settings. Check the values and try again.</string>
+    <string name="routing_settings_save_failed">The core rejected these route settings. Check the values and try again.</string>
     <string name="routing_settings_section_diagnostics">Diagnostics</string>
     <string name="routing_settings_section_fallback">Fallback</string>
     <string name="routing_settings_section_interface">Interface detection</string>
@@ -1278,166 +1233,32 @@
     <string name="managed_preferred_by_empty">No DNS servers provide preferred domains</string>
 
     <!-- Run mode and proxy service -->
-    <string name="proxy_error_dialog_copied">Copied to clipboard</string>
-    <string name="proxy_error_dialog_copy">Copy log</string>
-    <string name="proxy_error_dialog_details">Error details</string>
-    <string name="proxy_error_dialog_device_info">Device &amp; system</string>
-    <string name="proxy_error_dialog_diagnostics">Suggested actions</string>
-    <string name="proxy_error_dialog_mode_title">Mode: %1$s</string>
-    <string name="proxy_error_dialog_occurred_at">Time: %1$s</string>
-    <string name="proxy_error_dialog_service_log">Start log</string>
-    <string name="proxy_error_dialog_title">Failed to start proxy</string>
     <!-- Proxy error: eBPF socket_assign data plane unavailable (confirmed on kernel 4.19 + KernelSU Next) -->
-    <string name="proxy_error_ebpf_tc_unsupported_explanation">The eBPF socket_assign data plane needs veth devices and TC attachment support. This kernel refuses to create a veth pair (EOPNOTSUPP).</string>
-    <string name="proxy_error_ebpf_tc_unsupported_fallback">If cgroup also fails to start, open Settings → Advanced settings and select TUN (ROOT) in Run mode instead.</string>
-    <string name="proxy_error_ebpf_tc_unsupported_report">When reporting this, include the error text above and the asteriskd / sing-box section of logcat.</string>
-    <string name="proxy_error_ebpf_tc_unsupported_switch">Workaround: open Settings → Advanced settings, confirm eBPF (ROOT) is selected in Run mode, then under Proxy settings (eBPF) change Data plane from socket_assign to cgroup and retry.</string>
     <string name="proxy_service_auto_apply_failed">Unable to apply the update to the running service</string>
     <string name="proxy_service_started">Proxy service started</string>
     <string name="proxy_service_stopped">Proxy service stopped</string>
-    <string name="settings_proxy_ebpf">Proxy settings (eBPF)</string>
-    <string name="settings_proxy_tproxy">Proxy settings (TPROXY)</string>
-    <string name="settings_proxy_tun">Proxy settings (TUN)</string>
     <string name="settings_run_mode">Run mode</string>
     <string name="settings_run_mode_ebpf">eBPF</string>
     <string name="settings_run_mode_tproxy">TPROXY</string>
     <string name="settings_run_mode_tun">TUN</string>
 
     <!-- ROOT -->
-    <string name="error_ebpf_root_required">ROOT access is required for eBPF mode</string>
-    <string name="error_ebpf_start_failed">Failed to start eBPF mode: %1$s</string>
-    <string name="error_tproxy_root_required">ROOT access is required for TPROXY mode</string>
-    <string name="error_tproxy_start_failed">Failed to start TPROXY mode: %1$s</string>
-    <string name="error_tun_root_required">ROOT access is required for TUN mode</string>
-    <string name="error_tun_start_failed">Failed to start TUN mode: %1$s</string>
-    <string name="root_foreign_owner_conflict">The ROOT proxy service is being used by %1$s. Stop it in %1$s and try again.</string>
-    <string name="settings_app_list_enhancement">Application list enhancement</string>
-    <string name="settings_app_list_enhancement_summary">Route system DNS by app list; isolate caches</string>
-    <string name="error_app_list_enhancement_private_dns">Turn off Private DNS to use application list enhancement</string>
-    <string name="settings_ebpf_data_plane">Data plane</string>
-    <string name="settings_ebpf_dns_disabled">Local DNS is disabled; off is in effect.</string>
-    <string name="settings_ebpf_dns_mode">DNS mode</string>
-    <string name="settings_ebpf_endpoint_connected_bypass">Endpoint connected bypass</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_enable">Enable endpoint connected bypass</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_ip_cidr">IP/CIDR</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_ip_cidr_empty">No IP/CIDR</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_port">Port</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_port_empty">No port</string>
-    <string name="settings_ebpf_endpoint_connected_bypass_requires_tc">Requires socket_assign data plane</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr">Bypass IP/CIDR</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr_empty">No bypass IP/CIDR configured</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr_invalid">Invalid IP address or CIDR notation</string>
-    <string name="settings_ebpf_local_bypass_ip_cidr_summary">Destination IP or CIDR prefixes to bypass eBPF interception (e.g. 192.168.1.0/24, 10.0.0.1)</string>
-    <string name="settings_ebpf_local_bypass_port">Bypass port</string>
-    <string name="settings_ebpf_local_bypass_port_empty">No bypass port configured</string>
-    <string name="settings_ebpf_local_bypass_port_invalid">Port must be between 1 and 65535</string>
-    <string name="settings_ebpf_local_bypass_port_summary">Destination ports to bypass eBPF interception (e.g. 22, 8022)</string>
-    <string name="settings_ebpf_local_bypass_private_address">Bypass private address</string>
-    <string name="settings_ebpf_local_bypass_private_address_short">Private address</string>
-    <string name="settings_ebpf_local_bypass_private_address_summary">Bypass private and special-use address ranges (10/8, 172.16/12, 192.168/16, etc.) directly in kernel</string>
-    <string name="settings_ebpf_local_data_plane_summary">socket_assign: interface traffic; cgroup: sockets</string>
-    <string name="settings_ebpf_local_dns_mode_summary">hijack: port 53; respect_policy: app list</string>
-    <string name="settings_ebpf_shared_data_plane_summary">socket_assign uses transparent listeners; packet_rewrite rewrites Ethernet packets.</string>
-    <string name="settings_ebpf_shared_dns_mode_summary">hijack captures port 53; respect_policy follows client selection.</string>
     <string name="settings_start_on_boot">Start on boot</string>
     <string name="settings_root_boot_script_failed">Failed to update start on boot</string>
-    <string name="settings_root_boot_script_summary">Generate service.d startup script</string>
-    <string name="settings_root_ebpf_bypass_direct_cidrs">Bypass direct addresses</string>
-    <string name="settings_root_ebpf_bypass_direct_cidrs_summary">China lists by default; edit in Resource Management</string>
-    <string name="settings_root_ebpf_bypass_private_addresses">Bypass private addresses</string>
-    <string name="settings_root_ebpf_bypass_private_addresses_summary">Exclude private addresses from the proxy core</string>
-    <string name="settings_root_ebpf_matcher">Use eBPF matcher</string>
-    <string name="settings_root_ebpf_matcher_summary">Faster large app lists and address filtering</string>
-    <string name="settings_root_ipv6_disabler">Disable system IPv6</string>
-    <string name="settings_root_ipv6_disabler_summary">Prevent WebRTC IPv6 address leaks</string>
     <string name="settings_root_required">No ROOT access detected!</string>
 
     <!-- Enhancement module -->
-    <string name="enhancement_module_acknowledge">OK</string>
-    <string name="enhancement_module_apk_install_failed">Installation failed. Check the error output. You can try exporting this app, changing the .apk extension to .zip, and installing it with your ROOT manager</string>
-    <string name="enhancement_module_failed">Module operation failed. Check your ROOT manager and ensure Zygisk Next is installed and enabled, then retry</string>
-    <string name="enhancement_module_incompatible">The running enhancement module does not support this runtime</string>
-    <string name="enhancement_module_install_output_waiting">Waiting for installer output…</string>
-    <string name="enhancement_module_install_title">Install enhancement module</string>
-    <string name="enhancement_module_installing">Installing enhancement module…</string>
-    <string name="enhancement_module_invalid_module">Could not read valid enhancement module runtime information</string>
-    <string name="enhancement_module_invalid_package">This app package does not contain valid enhancement metadata and native libraries for this device</string>
-    <string name="enhancement_module_manager_unsupported">No supported Magisk, KernelSU, or APatch installation CLI was found</string>
-    <string name="enhancement_module_missing">No usable enhancement module was detected. Install or reinstall it, then reboot</string>
-    <string name="enhancement_module_reboot">Enhancement module installed or updated; restart the device</string>
-    <string name="enhancement_module_reboot_action">Reboot</string>
-    <string name="enhancement_module_reboot_failed">Unable to reboot the device. Please reboot manually.</string>
-    <string name="enhancement_module_root_denied">ROOT permission was denied. Grant access and retry</string>
-    <string name="enhancement_module_timeout">Module operation timed out. Check your ROOT manager and retry</string>
-    <string name="enhancement_module_title">Enhancement module</string>
-    <string name="enhancement_module_update_available">A module update is available from this app. Update it and reboot before using application list enhancement</string>
 
     <!-- TUN -->
-    <string name="settings_tun">TUN settings</string>
-    <string name="settings_tun_bypass_rule_sets_description">Only IP CIDRs in the selected rule sets bypass traffic capture. Domain rules do not apply.</string>
-    <string name="settings_tun_bypass_rule_sets_picker_title">Rule sets</string>
-    <string name="settings_tun_bypass_rule_sets_summary_none">No rule sets selected</string>
-    <string name="settings_tun_bypass_rule_sets_summary_selected">Selected: {ruleSets}</string>
-    <string name="settings_tun_dns_invalid">VPN DNS must be a numeric IPv4 or IPv6 address</string>
-    <string name="settings_tun_ipv4_cidr">IPv4 CIDR</string>
-    <string name="settings_tun_ipv4_cidr_invalid">Invalid IPv4 CIDR</string>
-    <string name="settings_tun_ipv6_cidr">IPv6 CIDR</string>
-    <string name="settings_tun_ipv6_cidr_invalid">Invalid IPv6 CIDR</string>
-    <string name="settings_tun_mtu">MTU</string>
-    <string name="settings_tun_mtu_invalid">MTU must be 1280–65535</string>
-    <string name="settings_tun_summary">MTU {mtu}, VPN DNS {vpnDns}, IPv4 {ipv4}, IPv6 {ipv6}</string>
-    <string name="settings_tun_summary_without_dns">MTU {mtu}, IPv4 {ipv4}, IPv6 {ipv6}</string>
-    <string name="settings_tun_vpn_dns">VPN DNS</string>
 
     <!-- Local proxy -->
-    <string name="settings_local_proxy">Local proxy settings</string>
-    <string name="settings_local_proxy_dynamic_port">Dynamic local proxy port</string>
-    <string name="settings_local_proxy_dynamic_port_summary">Automatically choose an available port when starting the service</string>
-    <string name="settings_local_proxy_listen_all_interfaces">Listen on all network interfaces</string>
-    <string name="settings_local_proxy_listen_all_interfaces_summary">Bind to 0.0.0.0 for external devices</string>
-    <string name="settings_local_proxy_password">Local proxy password</string>
-    <string name="settings_local_proxy_port">Local proxy port</string>
     <string name="settings_local_proxy_port_invalid">Port must be 1–65535</string>
-    <string name="settings_local_proxy_summary_all_interfaces">0.0.0.0:{port}</string>
-    <string name="settings_local_proxy_summary_fixed">127.0.0.1:{port}</string>
-    <string name="settings_local_proxy_summary_tproxy">Transparent proxy port {port}</string>
-    <string name="settings_local_proxy_username">Local proxy username</string>
-    <string name="settings_transparent_proxy_port">Transparent proxy port</string>
 
     <!-- Tethering -->
-    <string name="settings_external_interfaces">Tethering sharing</string>
-    <string name="settings_external_interfaces_bluetooth">Bluetooth tethering</string>
-    <string name="settings_external_interfaces_ethernet">Ethernet tethering</string>
-    <string name="settings_external_interfaces_none">Not enabled</string>
-    <string name="settings_external_interfaces_selected">Enabled: {interfaces}</string>
-    <string name="settings_external_interfaces_summary">Select which tethering types accept external inbound traffic</string>
-    <string name="settings_external_interfaces_usb">USB tethering</string>
-    <string name="settings_external_interfaces_wifi">Wi-Fi hotspot sharing</string>
-    <string name="settings_tun_shared_network">Tethering sharing</string>
-    <string name="settings_tun_shared_network_description">Enter one exact downstream interface name per item (for example ap0, rndis0, rmnet0, or ppp0). Wildcards and loopback are not supported.</string>
-    <string name="settings_tun_shared_network_empty">No downstream interfaces configured</string>
-    <string name="settings_tun_shared_network_input">Downstream interface names</string>
-    <string name="settings_tun_shared_network_invalid">Invalid interface name</string>
-    <string name="settings_tun_shared_network_none">Not enabled</string>
-    <string name="settings_tun_shared_network_selected">Configured interfaces: {count}</string>
 
     <!-- Interface exclusions -->
-    <string name="settings_ignored_interfaces">Ignored interfaces</string>
-    <string name="settings_ignored_interfaces_empty">No ignored interfaces configured</string>
-    <string name="settings_ignored_interfaces_input">Interface selectors</string>
-    <string name="settings_ignored_interfaces_invalid">Use 1–15 letters, digits, _, . or -. A single + is allowed only at the end.</string>
-    <string name="settings_ignored_interfaces_none">Not selected</string>
-    <string name="settings_ignored_interfaces_selected">Selected: {interfaces}</string>
-    <string name="settings_ignored_interfaces_summary">Enter one interface name per item. Add + at the end to match a prefix, for example wlan+.</string>
 
     <!-- Private addresses -->
-    <string name="settings_private_addresses">Private addresses</string>
-    <string name="settings_private_addresses_empty">No CIDR ranges added</string>
-    <string name="settings_private_addresses_input">CIDR range</string>
-    <string name="settings_private_addresses_invalid">Invalid CIDR</string>
-    <string name="settings_private_addresses_none">Not configured</string>
-    <string name="settings_private_addresses_selected">{count} entries</string>
-    <string name="settings_private_addresses_summary">Private addresses do not enter the proxy core. Add them below if needed</string>
 
     <!-- IPv6 -->
     <string name="settings_ipv6_prefer">IPv6 preferred</string>
@@ -1445,10 +1266,6 @@
     <string name="settings_ipv6_summary">Enable IPv6 support</string>
 
     <!-- Sniffing -->
-    <string name="settings_sniffer">Protocol sniffing</string>
-    <string name="settings_sniffer_duration_invalid">Enter a valid duration, such as 300ms or 1s</string>
-    <string name="settings_sniffer_enable">Enable protocol sniffing</string>
-    <string name="settings_sniffer_enable_summary">Add a sing-box sniff action before routing rules</string>
     <string name="settings_sniffer_protocol_bittorrent">BitTorrent</string>
     <string name="settings_sniffer_protocol_dns">DNS</string>
     <string name="settings_sniffer_protocol_dtls">DTLS</string>
@@ -1459,54 +1276,8 @@
     <string name="settings_sniffer_protocol_ssh">SSH</string>
     <string name="settings_sniffer_protocol_stun">STUN</string>
     <string name="settings_sniffer_protocol_tls">TLS</string>
-    <string name="settings_sniffer_protocols">Enabled sniffers</string>
-    <string name="settings_sniffer_protocols_empty">Select at least one sniffer</string>
-    <string name="settings_sniffer_protocols_summary">HTTP, TLS, and QUIC can expose target domains; other sniffers improve protocol-based routing.</string>
-    <string name="settings_sniffer_section_behavior">Behavior</string>
-    <string name="settings_sniffer_section_protocols">Sniffers</string>
-    <string name="settings_sniffer_section_timing">Timing</string>
-    <string name="settings_sniffer_summary_disabled">Off</string>
-    <plurals name="settings_sniffer_summary_enabled">
-        <item quantity="one">%1$d sniffer · %2$s timeout</item>
-        <item quantity="other">%1$d sniffers · %2$s timeout</item>
-    </plurals>
-    <string name="settings_sniffer_timeout">Sniff timeout</string>
-    <string name="settings_sniffer_timeout_summary">Maximum time sing-box waits for protocol detection. The official default is 300ms.</string>
 
     <!-- Service control -->
-    <string name="settings_service_control">Service control</string>
-    <string name="settings_service_control_basic">Basic</string>
-    <string name="settings_service_control_bssid_invalid">Use a BSSID such as 00:11:22:33:44:55</string>
-    <string name="settings_service_control_bssids">BSSID list</string>
-    <string name="settings_service_control_bssids_empty">Empty matches any BSSID</string>
-    <string name="settings_service_control_connect_start">Start when Wi-Fi connects</string>
-    <string name="settings_service_control_connect_stop">Stop when Wi-Fi connects</string>
-    <string name="settings_service_control_cron_hint">Five numeric Linux cron fields: minute hour day month weekday. Supports *, comma, range and step.</string>
-    <string name="settings_service_control_cron_invalid">Enter a valid five-field numeric cron expression</string>
-    <string name="settings_service_control_disconnect_start">Start when Wi-Fi disconnects</string>
-    <string name="settings_service_control_disconnect_stop">Stop when Wi-Fi disconnects</string>
-    <string name="settings_service_control_doze_note">Timers do not wake the device. If Android suspends the process, the latest missed action is reconciled after resume; stop wins when both are due.</string>
-    <string name="settings_service_control_enable">Enable service control</string>
-    <string name="settings_service_control_enable_summary">Keep asteriskd resident while the proxy service is stopped</string>
-    <string name="settings_service_control_keyguard">Lock screen control</string>
-    <string name="settings_service_control_keyguard_enable">Enable lock screen control</string>
-    <string name="settings_service_control_lock_start">Start on lock</string>
-    <string name="settings_service_control_lock_stop">Stop on lock</string>
-    <string name="settings_service_control_match_note">SSID and BSSID lists use OR matching. Leave both empty to match any Wi-Fi.</string>
-    <string name="settings_service_control_save_failed">Could not apply service control. Your edits were kept.</string>
-    <string name="settings_service_control_saving">Restarting…</string>
-    <string name="settings_service_control_schedule">Scheduled control</string>
-    <string name="settings_service_control_schedule_enable">Enable scheduled control</string>
-    <string name="settings_service_control_ssid_invalid">SSID must be 1–32 UTF-8 bytes</string>
-    <string name="settings_service_control_ssids">SSID list</string>
-    <string name="settings_service_control_ssids_empty">Empty matches any SSID</string>
-    <string name="settings_service_control_start_cron">Service start time</string>
-    <string name="settings_service_control_stop_cron">Service stop time</string>
-    <string name="settings_service_control_summary">Auto start or stop the proxy by conditions</string>
-    <string name="settings_service_control_unlock_start">Start on unlock</string>
-    <string name="settings_service_control_unlock_stop">Stop on unlock</string>
-    <string name="settings_service_control_wifi">Wi-Fi control</string>
-    <string name="settings_service_control_wifi_enable">Enable Wi-Fi control</string>
 
     <!-- Broadcast control -->
     <string name="broadcast_update_notification_title">Updating subscriptions and resources</string>
@@ -1514,11 +1285,6 @@
     <string name="settings_broadcast_control_summary">Allow external broadcasts to control app services</string>
 
     <!-- Statistics notifications -->
-    <string name="proxy_traffic_stats_notification_channel">Proxy statistics</string>
-    <string name="proxy_traffic_stats_notification_speed">Speed: ↑ %1$s / ↓ %2$s</string>
-    <string name="proxy_traffic_stats_notification_traffic">Traffic: ↑ %1$s / ↓ %2$s</string>
-    <string name="settings_traffic_stats_notification">Show statistics</string>
-    <string name="settings_traffic_stats_notification_summary">Show current speed and total traffic in notifications and the status bar</string>
 
     <!-- Quick settings tile -->
     <string name="quick_settings_tile_processing">Processing…</string>
@@ -1527,43 +1293,13 @@
     <string name="quick_settings_tile_toggle_failed">Failed to toggle proxy</string>
 
     <!-- Proxy apps -->
-    <string name="proxy_app_list_clear_done">Selection cleared</string>
-    <string name="proxy_app_list_clear_selection">Clear selection</string>
     <string name="proxy_app_list_entry_summary">{package}</string>
-    <string name="proxy_app_list_fake_dns_requires_global">FakeIP in ROOT mode requires all-app mode</string>
-    <string name="proxy_app_list_help">Help</string>
-    <string name="proxy_app_list_help_blacklist">Blacklist mode: apps on the blacklist bypass the proxy; everything else uses it.</string>
-    <string name="proxy_app_list_help_global">All-app mode: every app uses the proxy.</string>
-    <string name="proxy_app_list_help_title">App proxy modes</string>
-    <string name="proxy_app_list_help_whitelist">Whitelist mode: only apps on the whitelist use the proxy; everything else bypasses it.</string>
-    <string name="proxy_app_list_import_clipboard_message">Detected {count} apps. Choose how to import.</string>
-    <string name="proxy_app_list_import_clipboard_title">Import app list</string>
-    <string name="proxy_app_list_import_invalid_entry">Invalid app list entry</string>
-    <string name="proxy_app_list_import_invalid_user">Invalid app user ID</string>
-    <string name="proxy_app_list_import_no_valid_apps">No valid apps found</string>
-    <string name="proxy_app_list_import_unsupported_mode">Unsupported app list mode</string>
-    <string name="proxy_app_list_imported">Imported {count} apps</string>
-    <string name="proxy_app_list_invert_done">Selection inverted</string>
-    <string name="proxy_app_list_invert_selection">Invert selection</string>
     <string name="proxy_app_list_load_failed">Unable to load app list</string>
     <string name="proxy_app_list_loading">Loading apps…</string>
-    <string name="proxy_app_list_mode_blacklist">Blacklist mode</string>
-    <string name="proxy_app_list_mode_global">All-app mode</string>
-    <string name="proxy_app_list_mode_whitelist">Whitelist mode</string>
     <string name="proxy_app_list_pick_installed_apps">Choose from installed apps</string>
     <string name="proxy_app_list_picker_title">Select apps</string>
-    <string name="proxy_app_list_scan_china_apps">Scan Chinese apps</string>
-    <string name="proxy_app_list_scan_china_done">Apps scanned: %1$d; Chinese apps found: %2$d</string>
-    <string name="proxy_app_list_scan_china_no_match">Scanned {scanned} apps, no Chinese apps found</string>
-    <string name="proxy_app_list_scan_china_progress">Scanned %1$d of %2$d, matched %3$d</string>
-    <string name="proxy_app_list_scan_china_skipped_global">Skipped in all-app mode</string>
     <string name="proxy_app_list_search_label">Search apps</string>
     <string name="proxy_app_list_show_system_apps">Show system apps</string>
-    <string name="proxy_app_list_selected_apps">Selected apps (%1$d)</string>
-    <string name="proxy_app_list_title">Proxy app list</string>
-    <string name="proxy_app_list_user_space">User %1$d</string>
-    <string name="proxy_app_list_user_space_with_count">%1$s (%2$d)</string>
-    <string name="settings_app_management_summary">Choose which installed apps use the proxy and how</string>
 
     <!-- Resource management -->
     <string name="error_resource_file_picker_missing">Resource file picker is not registered</string>
@@ -1583,8 +1319,6 @@
     <string name="settings_resource_files_auto_update_interval">Update interval (hours)</string>
     <string name="settings_resource_files_auto_update_summary">Periodically update resource files when connected</string>
     <string name="settings_resource_files_auto_update_title">Automatic resource updates</string>
-    <string name="settings_resource_files_core_auto_update_summary">Let sing-box update remote rule sets in the background at the configured interval without opening the app (applies to remote .srs/.json rule sets)</string>
-    <string name="settings_resource_files_core_auto_update_title">Core-managed rule-set updates</string>
     <string name="settings_resource_files_catalog_add_selected">Add %1$d</string>
     <string name="settings_resource_files_catalog_added">Added and downloaded {count} resource files</string>
     <string name="settings_resource_files_catalog_conflicts_skipped">Skipped {count} files whose names are already in use</string>
@@ -1600,7 +1334,6 @@
         <item quantity="other">%1$d files</item>
     </plurals>
     <string name="settings_resource_files_catalog_title">%1$s resources</string>
-    <string name="settings_resource_files_core_files">Core files</string>
     <string name="settings_resource_files_custom_file">Custom resource file</string>
     <string name="settings_resource_files_custom_name">File name</string>
     <string name="settings_resource_files_custom_name_duplicate">File name is already used</string>
@@ -1626,11 +1359,9 @@
         <item quantity="one">%1$d of %2$d ready · %3$s</item>
         <item quantity="other">%1$d of %2$d ready · %3$s</item>
     </plurals>
-    <string name="settings_resource_files_preview">Preview</string>
     <string name="settings_resource_files_ready">Ready</string>
     <string name="settings_resource_files_replaced">{name} replaced</string>
     <string name="settings_resource_files_restored">{name} restored from bundled assets</string>
-    <string name="settings_resource_files_root_only">Only used in ROOT modes</string>
     <string name="settings_resource_files_size">Size {size}</string>
     <string name="settings_resource_files_size_and_references">References %2$d · Size %1$s</string>
     <string name="settings_resource_files_source">Update source</string>
@@ -1667,7 +1398,6 @@
     <string name="settings_resource_json_editor_title">Modify JSON rule set</string>
     <string name="settings_resource_management">Resource management</string>
     <string name="settings_resource_management_summary">Manage core files and GEO resource files</string>
-    <string name="settings_resource_rule_set_preview_failed">Could not preview this rule set</string>
 
     <!-- Backup and restore -->
     <string name="error_backup_file_creator_missing">Backup file creator is not registered</string>
@@ -1735,9 +1465,6 @@
     <string name="settings_theme_color">Accent color</string>
     <string name="settings_network_activity_style">Network activity chart</string>
     <string name="settings_navigation_bar_style">Navigation bar style</string>
-    <string name="settings_main_switch_location">Main switch location</string>
-    <string name="option_main_switch_navigation_bar">Navigation bar</string>
-    <string name="option_main_switch_home_card">Home card</string>
     <string name="settings_auto_hide_navigation_bar">Auto-hide navigation bar</string>
     <string name="settings_auto_hide_navigation_bar_summary">Hide the bottom bar when scrolling up</string>
     <string name="theme_color_blue">Default blue</string>
@@ -1822,8 +1549,6 @@
     <string name="update_error_signature_mismatch">Downloaded APK is not signed with the installed app\'s certificate</string>
     <string name="update_error_version_mismatch">Downloaded APK version (%1$d) does not match the release (%2$d)</string>
     <string name="update_error_cannot_install">Cannot launch installer: %1$s</string>
-    <string name="settings_dynamic_vpn_tether_bypass_title">Route tethering via system VPN</string>
-    <string name="settings_dynamic_vpn_tether_bypass_summary">Automatically route tethered traffic through active system VPN when connected, falling back to sing-box proxy when disconnected</string>
 
     <!-- Hurge engine and atpd supervisor -->
     <string name="settings_honk_engine">honk Core</string>
