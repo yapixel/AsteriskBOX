@@ -1,43 +1,24 @@
 English | [简体中文](README_zh_CN.md)
 
-# AsteriskBOX
+# Hurge
 
-Android sing-box GUI client. ROOT modes execute the [reF1nd sing-box](https://github.com/reF1nd/sing-box-releases) build for Android.
+ROOT-only Android proxy client. The app compiles its settings into an [atpd](https://github.com/atpd-project/atpd) supervisor configuration (`atp.conf`) and a [honk](https://github.com/atpd-project/honk) core configuration (`config.dae`), publishes them with libsu, and drives the running core through honk's loopback Native API.
 
-## Telegram Channel
+## How It Runs
 
-[Asterisk4Magisk](https://t.me/Asterisk4Magisk)
-
-## Run Modes
-
-### TPROXY(ROOT)
-
-- Runs the local sing-box executable directly with libsu.
-- Uses iptables and policy routing for transparent proxy traffic.
-
-### eBPF(ROOT)
-
-- Runs the local sing-box executable directly with libsu.
-- Uses the sing-box eBPF inbound to capture traffic.
-- Availability depends on eBPF support in the device kernel.
-
-### asteriskd
-
-- Watches local IPv4/IPv6 addresses and tethering interfaces, then refreshes the relevant iptables rules or BPF maps.
-- Cleans up networking rules owned by the active ROOT mode when the service stops.
-
-## Enhancement Module
-
-[AsteriskEnhance](https://github.com/Asterisk4Magisk/AsteriskEnhance) is an optional module that routes system DNS according to the application list and isolates resolver caches. It requires ROOT and Zygisk Next and supports TPROXY, TUN2SOCKS, and BPF2SOCKS. Enable **Application list enhancement** in settings and follow the installation prompts; reboot after installation or updates.
+- `atpd` supervises `honk-core`, applies bypass routes and TCP congestion settings, and can switch modes automatically while a system Google VPN is connected.
+- `honk-core` captures traffic with eBPF; availability depends on eBPF support in the device kernel.
+- Runtime files live under `/data/adb/hurge`. **Start on boot** installs `/data/adb/service.d/hurge_start.sh`.
+- Rule/Global/Direct changes and configuration hot reloads go through the honk Native API. Changes to `atp.conf`, the API port or secret, or the native binaries restart `atpd`.
 
 ## Resource Files
 
-- Resource files are stored in the app-private `files/sing-box` directory.
+- Resource files are stored in the app-private `files/sing-box` directory (the name is kept for data compatibility).
 - Custom resources can be added or replaced locally and updated from configured URLs.
 
 ## Broadcast Control
 
-Enable **Broadcast Control** in settings, then send an explicit broadcast to the receiver below. Actions use the `org.asterisk.zcc.abox.action.` prefix.
+Enable **Broadcast Control** in settings, then send an explicit broadcast to the receiver below. Actions use the `app.hurge.io.action.` prefix.
 
 | Operation | Action suffix |
 | --- | --- |
@@ -50,7 +31,7 @@ Enable **Broadcast Control** in settings, then send an explicit broadcast to the
 | Cancel resource updates | `RESOURCE_UPDATE_CANCEL` |
 
 ```sh
-adb shell am broadcast -n org.asterisk.zcc.abox/features.automation.BroadcastControlReceiver -a org.asterisk.zcc.abox.action.SUBSCRIPTION_UPDATE
+adb shell am broadcast -n app.hurge.io/features.automation.BroadcastControlReceiver -a app.hurge.io.action.SUBSCRIPTION_UPDATE
 ```
 
 Subscription updates skip local entries; cancellation preserves completed results and scheduled update settings. Resources use the current Resource Management configuration; resource cancellation also clears its shared queue. Repeated update commands of the same kind are merged while running.
@@ -59,29 +40,21 @@ Updates run in the background without starting the proxy. Broadcast delivery doe
 
 ## Development
 
-Initialize submodules before building:
+Initialize the radar UI submodule before building (`third_party/atpd` and `third_party/honk` are only needed to build the native binaries):
 
 ```bash
-git submodule update --init --recursive
+git submodule update --init radar-ui
 ```
 
-Build with Android Studio or the Gradle wrapper:
-
-```powershell
-.\gradlew.bat assembleDebug
-```
-
-On macOS or Linux:
+The app packages `libatpd.so` and `libhonk_core.so` from `app/src/main/jniLibs/arm64-v8a`. CI builds both from the pinned `third_party` submodules; for a local build, build them the same way (see `.github/workflows/ci.yml`) or copy them from a CI artifact. The only supported ABI is `arm64-v8a`.
 
 ```bash
-./gradlew assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-The build resolves the configured reF1nd sing-box versions, builds the native helper submodules, and produces ABI split APKs plus a universal APK.
+Debug builds carry the application id `app.hurge.io.debug` and a DEV-badged launcher icon (`app/src/debug/res`), so a debug build installs alongside a release build.
 
-Debug builds carry the application id `org.asterisk.zcc.abox.debug` and a DEV-badged launcher icon (`app/src/debug/res`), so a debug build installs alongside a release build.
-
-The Android NDK version is pinned by `ProjectConfig.NDK_VERSION` in [`buildSrc/src/main/kotlin/BuildConfig.kt`](buildSrc/src/main/kotlin/BuildConfig.kt). Install that version through SDK Manager.
+The Android NDK version is pinned by `ProjectConfig.NDK_VERSION` in [`buildSrc/src/main/kotlin/BuildConfig.kt`](buildSrc/src/main/kotlin/BuildConfig.kt).
 
 ## License
 
@@ -89,8 +62,8 @@ The Android NDK version is pinned by `ProjectConfig.NDK_VERSION` in [`buildSrc/s
 
 ## Credits
 
-- [@SagerNet/sing-box](https://github.com/SagerNet/sing-box)
-- [@reF1nd/sing-box-releases](https://github.com/reF1nd/sing-box-releases)
+- [@atpd-project/atpd](https://github.com/atpd-project/atpd)
+- [@atpd-project/honk](https://github.com/atpd-project/honk)
 - [@topjohnwu/libsu](https://github.com/topjohnwu/libsu)
 - [@android/material3](https://developer.android.com/develop/ui/compose/designsystems/material3)
 - [@mayaxcn/china-ip-list](https://github.com/mayaxcn/china-ip-list)
