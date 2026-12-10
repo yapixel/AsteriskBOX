@@ -81,13 +81,15 @@ jobs:
 
       - name: Install Rust and Android target
         if: steps.atpd-cache.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1  # stable
         with:
+          # A SHA ref cannot carry the toolchain name the @stable ref implied.
+          toolchain: stable
           targets: aarch64-linux-android
 
       - name: Cache Cargo artifacts
         if: steps.atpd-cache.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
         with:
           key: atpd-ndk-r29-api26
           cache-on-failure: true
@@ -99,7 +101,7 @@ jobs:
       - name: Setup Android NDK r29
         if: steps.atpd-cache.outputs.cache-hit != 'true'
         id: setup-ndk
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779  # v1
         with:
           ndk-version: r29
 
@@ -196,21 +198,21 @@ jobs:
 
       - name: Install Rust stable and Android target
         if: steps.honk-cache.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
           toolchain: ${{ steps.toolchain.outputs.stable }}
           targets: aarch64-linux-android
 
       - name: Install Rust nightly for honk-ebpf
         if: steps.honk-cache.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
           toolchain: ${{ steps.toolchain.outputs.ebpf }}
           components: rust-src, llvm-tools
 
       - name: Cache Cargo artifacts
         if: steps.honk-cache.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
         with:
           key: honk-ndk-r29-api29-${{ steps.toolchain.outputs.stable }}
           cache-on-failure: true
@@ -255,7 +257,7 @@ jobs:
       - name: Setup Android NDK r29
         if: steps.honk-cache.outputs.cache-hit != 'true'
         id: setup-ndk
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779  # v1
         with:
           ndk-version: r29
 
@@ -328,10 +330,10 @@ jobs:
           java-version: "26"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c  # v6
 
       - name: Set up Android command-line tools
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4
         with:
           accept-android-sdk-licenses: false
           packages: ""
@@ -483,7 +485,10 @@ jobs:
   publish:
     name: Publish ci-latest release
     needs: compile
-    if: github.ref == 'refs/heads/main' && needs.compile.outputs.version_code != ''
+    # Overridden atpd/honk refs are for testing; never sign them into the published release.
+    if: >-
+      github.ref == 'refs/heads/main' && needs.compile.outputs.version_code != '' &&
+      github.event.inputs.atpd_ref == '' && github.event.inputs.honk_ref == ''
     runs-on: ubuntu-latest
     permissions:
       contents: write

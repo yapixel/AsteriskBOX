@@ -18,7 +18,7 @@ jobs:
           for status in completed failure cancelled; do
             echo "Deleting runs with status: $status ..."
             gh run list --limit 200 --status "$status" --json databaseId -q '.[].databaseId' \
-              | grep -vx "$CURRENT_RUN_ID" \
+              | { grep -vx "$CURRENT_RUN_ID" || true; } \
               | xargs -r -n1 gh run delete
           done
           echo "Deletion complete!"
