@@ -16,7 +16,6 @@ internal enum class ResourceDisplayAction {
     Replace,
     Restore,
     Edit,
-    Preview,
     Modify,
     Delete,
 }
@@ -30,7 +29,6 @@ internal enum class SingBoxRuleSetFileFormat(
 }
 
 internal enum class ResourceVisualKind {
-    Core,
     RuleSet,
     Cidr,
     Custom,
@@ -80,7 +78,6 @@ internal fun customResourceDisplayActions(file: CustomResourceFileState): List<R
         if (file.url.isNotBlank()) add(ResourceDisplayAction.Update)
         add(ResourceDisplayAction.Replace)
         add(ResourceDisplayAction.Edit)
-        if (file.name.singBoxRuleSetFormatOrNull() == SingBoxRuleSetFileFormat.Binary) add(ResourceDisplayAction.Preview)
         if (file.name.isEditableResource()) add(ResourceDisplayAction.Modify)
         add(ResourceDisplayAction.Delete)
     }
@@ -88,10 +85,11 @@ internal fun customResourceDisplayActions(file: CustomResourceFileState): List<R
 
 internal fun resourceVisualKind(fileName: String): ResourceVisualKind {
     return when {
-        fileName == ResourceFileSingBoxCoreName -> ResourceVisualKind.Core
         fileName == ResourceFileDirectCidrIpv4Name ||
             fileName == ResourceFileDirectCidrIpv6Name -> ResourceVisualKind.Cidr
-        fileName.hasSingBoxRuleSetExtension() -> ResourceVisualKind.RuleSet
+        fileName == ResourceFileGeositeDatName ||
+            fileName == ResourceFileGeoipDatName ||
+            fileName.hasSingBoxRuleSetExtension() -> ResourceVisualKind.RuleSet
         else -> ResourceVisualKind.Custom
     }
 }

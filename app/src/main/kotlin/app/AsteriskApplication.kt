@@ -14,12 +14,9 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import data.AndroidAppStateStore
 import data.AppSettingsPreferences
-import data.toPersistedAppState
-import engine.atpd.AtpConfigCompiler
 import engine.atpd.AtpdPublisher
 import engine.atpd.AtpdSupervisorController
-import engine.honk.config.HonkCompileDiagnostic
-import engine.honk.config.HonkDaeCompiler
+import engine.honk.config.validateHurgeConfiguration
 import engine.honk.runtime.HonkRuntimeRepository
 import engine.proxy.AndroidProxyEngine
 import engine.proxy.ProxyServiceResult
@@ -139,7 +136,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             },
             validate = { state ->
                 withContext(Dispatchers.IO) {
-                    validateHurgeConfiguration(state)
+                    validateHurgeConfiguration(applicationContext, state)
                 }
             },
             onOutboundChanged = { id, json -> outboundPingRuntime.invalidate(id, json) },
@@ -213,7 +210,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             },
             validate = { state ->
                 withContext(Dispatchers.IO) {
-                    validateHurgeConfiguration(state)
+                    validateHurgeConfiguration(applicationContext, state)
                 }
             },
             formatDuplicateName = { name, ordinal ->
@@ -227,6 +224,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             context = this,
             resourceFilePicker = { null },
             currentAppState = { stateStore.state.value },
+            honkRuntime = { honkRuntime },
         )
     }
     internal val resourceFileUpdateCoordinator by lazy {
@@ -271,29 +269,6 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                 AndroidAppLogger.error(RunningConfigurationLogTag, "Automatic configuration apply failed", error)
             },
         )
-    }
-
-    private fun validateHurgeConfiguration(state: AppState) {
-        val resolvedPort = state.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
-        val resolvedSecret = state.honkNativeApiSecret.trim().ifEmpty {
-            AppSettingsPreferences(applicationContext).getOrCreateHonkNativeApiSecret()
-        }
-        AtpConfigCompiler.compile(state.toAtpConfigSettings(resolvedSecret))
-        val enableGoogleVpnMode = state.atpdVpnAutoMode ||
-            state.atpdVpnTargetMode.equals(DefaultAtpdVpnTargetMode, ignoreCase = true)
-        val compileResult = HonkDaeCompiler.compile(
-            state = state.toPersistedAppState(),
-            apiPort = resolvedPort,
-            apiSecret = resolvedSecret,
-            enableGoogleVpnMode = enableGoogleVpnMode,
-            options = state.toHonkCompileOptions(),
-        )
-        val errors = compileResult.diagnostics.filterIsInstance<HonkCompileDiagnostic.Error>()
-        if (errors.isNotEmpty()) {
-            throw IllegalStateException(
-                errors.joinToString("; ") { diagnostic -> "${diagnostic.code}: ${diagnostic.message}" },
-            )
-        }
     }
 
     /**
@@ -370,6 +345,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         }
         AndroidLogcatRepository.initialize(applicationContext)
         AndroidCoreLogRepository.initialize(applicationContext)
+        AndroidCoreLogRepository.attachRuntime(honkRuntime)
         appScope.launch(Dispatchers.IO) {
             val _ = runCatching { HomeWorldMapRepository.load(applicationContext) }
             val _ = runCatching { HomeGeoIpCountryIndex.load(applicationContext) }

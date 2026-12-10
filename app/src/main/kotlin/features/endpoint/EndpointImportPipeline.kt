@@ -7,8 +7,6 @@ import features.importing.ImportFormat
 import features.importing.ImportIssue
 import features.importing.ImportIssueReason
 import features.importing.ImportIssueSeverity
-import features.importing.ImportMutation
-import features.importing.ImportMutationCode
 import features.importing.ImportOutcome
 import features.importing.ImportStage
 import features.importing.requireImportTextWithinLimit
@@ -17,15 +15,7 @@ internal enum class EndpointImportFormat(
     override val id: String,
 ) : ImportFormat {
     JSON("json"),
-    WIREGUARD_URL("wireguard_url"),
-    WIREGUARD_CONFIG("wireguard_config"),
-    OPENVPN("openvpn"),
-    OPENCONNECT("openconnect"),
 }
-
-internal data class RecognizedEndpointImport(
-    val outcome: ImportOutcome<ImportedSingBoxEndpoint>,
-)
 
 internal object EndpointImportPipeline {
     fun parseFileOutcome(
@@ -62,17 +52,13 @@ internal object EndpointImportPipeline {
                             reason = ImportIssueReason.INVALID_DOCUMENT,
                             severity = ImportIssueSeverity.ERROR,
                             stage = ImportStage.PARSE,
-                            message = "Invalid sing-box endpoint JSON document",
+                            message = "Invalid Hurge Tailscale endpoint JSON document",
                         ),
                     ),
                 )
             }
         }
-        WireGuardEndpointParser.parseUrlOutcomeOrNull(candidate)?.let { return it.outcome }
-        WireGuardEndpointParser.parseConfigOutcomeOrNull(candidate)?.let { return it.outcome }
-        OpenVpnEndpointParser.parseOutcomeOrNull(candidate)?.let { return it.outcome }
-        OpenConnectEndpointParser.parseOutcomeOrNull(candidate)?.let { return it.outcome }
-        throw IllegalArgumentException("No supported endpoint format found")
+        throw IllegalArgumentException("Only Tailscale JSON endpoints are supported")
     }
 }
 
@@ -86,20 +72,6 @@ internal fun endpointImportRemarksFromFileName(fileName: String?): String {
     if (extensionSeparator <= 0) return simpleName
     return simpleName.substring(0, extensionSeparator).trim().ifBlank { simpleName }
 }
-
-internal fun ignoredEndpointOptionMutations(
-    profile: String,
-    optionNames: Iterable<String>,
-): List<ImportMutation> = optionNames
-    .map { it.trim().lowercase() }
-    .filter(String::isNotBlank)
-    .distinct()
-    .map { option ->
-        ImportMutation(
-            code = ImportMutationCode.IGNORED_FIELD,
-            message = "Ignored unsupported $profile option: $option",
-        )
-    }
 
 private fun String.looksLikeJsonDocument(): Boolean {
     if (firstOrNull() == '{') return true

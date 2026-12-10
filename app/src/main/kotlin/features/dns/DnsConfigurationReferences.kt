@@ -3,9 +3,6 @@
 
 package features.dns
 
-import engine.singbox.config.DnsConfigurationMatchFields
-import engine.singbox.config.dnsConfigurationEntryTag
-import engine.singbox.config.isDnsConfigurationEntry
 import app.SingBoxDnsRuleState
 import app.SingBoxDnsRuleTypeLogical
 import app.SingBoxRouteRuleState

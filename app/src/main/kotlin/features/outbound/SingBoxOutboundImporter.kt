@@ -9,12 +9,12 @@ import app.isManagedSingBoxTag
 import app.managedOutboundGroupSelectorTag
 import app.managedOutboundTag
 import app.withRemovedManagedOutboundTags
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.SingBoxDeprecatedConfigValidator
-import engine.singbox.config.SingBoxJson
-import engine.singbox.config.SingBoxImportJson
-import engine.singbox.config.parseSingBoxJson
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
+import engine.network.SingBoxDeprecatedConfigValidator
+import engine.network.SingBoxJson
+import engine.network.SingBoxImportJson
+import engine.network.parseSingBoxJson
 import features.importing.ImportIssue
 import features.importing.ImportIssueReason
 import features.importing.ImportIssueSeverity
@@ -49,7 +49,7 @@ private data class RawOutboundImportCandidate(
 internal object SingBoxOutboundImporter {
     fun parseImportOutcome(
         content: String,
-        formatter: SingBoxOutboundConfigFormatter = LibboxSingBoxOutboundConfigFormatter,
+        formatter: SingBoxOutboundConfigFormatter = JsonSingBoxOutboundConfigFormatter,
     ): ImportOutcome<ImportedSingBoxOutbound> {
         require(content.isNotBlank()) { "Outbound import content is empty" }
         val element = SingBoxImportJson.parseToJsonElement(content)

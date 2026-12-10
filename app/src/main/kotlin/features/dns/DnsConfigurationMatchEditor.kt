@@ -21,9 +21,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.R
 import app.SingBoxDnsServerState
-import engine.singbox.config.DnsConfigurationServerTypes
-import engine.singbox.config.dnsConfigurationEntryTag
-import engine.singbox.config.isDnsConfigurationEntry
 import ui.components.StringListEditor
 import ui.components.ReferenceSelectionCard
 import ui.theme.AsteriskMotion

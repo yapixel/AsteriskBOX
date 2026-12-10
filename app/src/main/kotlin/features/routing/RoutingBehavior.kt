@@ -7,8 +7,8 @@ import app.AppState
 import app.SingBoxRouteRuleState
 import app.SingBoxRouteRuleTypeLogical
 import app.visibleManagedReference
-import engine.singbox.isSingBoxPortRange
-import engine.singbox.isSingBoxUnsigned16
+import engine.network.isSingBoxPortRange
+import engine.network.isSingBoxUnsigned16
 import app.R
 
 internal val RouteRuleMatcherLabelResources = linkedMapOf(

@@ -5,9 +5,10 @@ package features.quicksettings
 
 import app.AppState
 import app.modes.SingBoxModeDirect
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.runtime.SingBoxRuntimeState
+import engine.honk.runtime.HonkGroupSummary
+import engine.network.APP_GLOBAL_SELECTOR
 import features.singbox.activeSingBoxNodeTag
+import features.singbox.buildHurgeProxiesState
 
 /** The part of the app state the tile shows; the tile needs a refresh only when it changes. */
 internal data class QuickSettingsTileState(
@@ -17,12 +18,15 @@ internal data class QuickSettingsTileState(
     val activeNodeTag: String?,
 )
 
-internal fun AppState.quickSettingsTileState(runtime: SingBoxRuntimeState): QuickSettingsTileState =
+internal fun AppState.quickSettingsTileState(
+    coreRunning: Boolean,
+    groups: List<HonkGroupSummary>,
+): QuickSettingsTileState =
     QuickSettingsTileState(
         runMode = runMode,
         proxyRunning = proxyRunning,
         languageMode = languageMode,
-        activeNodeTag = quickSettingsActiveNodeTag(this, runtime),
+        activeNodeTag = quickSettingsActiveNodeTag(this, coreRunning, groups),
     )
 
 /**
@@ -31,8 +35,16 @@ internal fun AppState.quickSettingsTileState(runtime: SingBoxRuntimeState): Quic
  * back to the persisted global selection, which is what the core restores. Nothing is cached on
  * disk, so the tile cannot outlive a stale node. Direct mode routes through no node at all.
  */
-internal fun quickSettingsActiveNodeTag(state: AppState, runtime: SingBoxRuntimeState): String? {
+internal fun quickSettingsActiveNodeTag(
+    state: AppState,
+    coreRunning: Boolean,
+    groups: List<HonkGroupSummary>,
+): String? {
     if (state.singBoxMode == SingBoxModeDirect) return null
-    val live = if (runtime.running) activeSingBoxNodeTag(runtime.proxies) else null
+    val live = if (coreRunning) {
+        activeSingBoxNodeTag(buildHurgeProxiesState(state, groups))
+    } else {
+        null
+    }
     return live ?: state.selectorSelections[APP_GLOBAL_SELECTOR]?.takeIf { tag -> tag.isNotBlank() }
 }

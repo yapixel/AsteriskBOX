@@ -3,7 +3,7 @@
 
 package features.settings
 
-import engine.singbox.SingBoxLogLevels
+import app.SingBoxLogLevels
 
 internal enum class SettingsToolsItem {
     ConfigPreview,
@@ -17,28 +17,24 @@ internal val SettingsToolsItems = listOf(
 
 internal enum class SettingsCoreItem {
     DnsManagement,
-    Sniffer,
     Outbounds,
-    AppManagement,
     Resources,
     Selectors,
     Endpoints,
     Routing,
     ConnectionTest,
-    LogLevel,
 }
 
 internal val SettingsCoreItems = listOf(
     SettingsCoreItem.Resources,
     SettingsCoreItem.DnsManagement,
-    SettingsCoreItem.Sniffer,
     SettingsCoreItem.Outbounds,
     SettingsCoreItem.Endpoints,
     SettingsCoreItem.Selectors,
     SettingsCoreItem.Routing,
-    SettingsCoreItem.AppManagement,
     SettingsCoreItem.ConnectionTest,
-    SettingsCoreItem.LogLevel,
 )
 
 internal val SettingsCoreLogLevelOptions = SingBoxLogLevels
+internal val AtpdVpnTargetModes = listOf("Google VPN", "Rule", "Global", "Direct")
+internal val AtpdVpnFallbackModes = listOf("Rule", "Global", "Direct")

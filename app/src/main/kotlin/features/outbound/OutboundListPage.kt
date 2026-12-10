@@ -96,7 +96,7 @@ import app.modes.OutboundListSortName
 import app.modes.OutboundListSortType
 import app.navigation.Route
 import app.navigation.MainDestination
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
 import features.importing.ImportOperation
 import features.importing.ImportResultDialog
 import features.importing.ImportResultPresentation
@@ -108,6 +108,7 @@ import features.importing.readImportUtf8WithinLimit
 import features.importing.reportImportFailure
 import features.importing.toImportResultPresentation
 import features.logs.FailureLogContext
+import features.singbox.buildHurgeProxiesState
 import features.singbox.displaySingBoxProtocolName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -307,7 +308,7 @@ internal fun OutboundListPage(
             val candidateState = plan.state
             stage = ImportStage.VALIDATE
             withContext(Dispatchers.IO) {
-                validateSingBoxRuntimeConfiguration(context, candidateState)
+                validateHurgeConfiguration(context, candidateState)
             }
             stage = ImportStage.COMMIT
             when (val persistResult = services.outboundRepository.persistImport(snapshot, candidateState)) {
@@ -688,8 +689,16 @@ internal fun OutboundListPage(
                                 if (selectedGroup != null) {
                                     val snapshot = stateStore.state.value
                                     val targets = snapshot.outbounds.filter { it.groupId == selectedGroup.id }
+                                    val activeGroupSelections = if (services.honkRuntime.status.value.coreRunning) {
+                                        buildHurgeProxiesState(
+                                            appState = snapshot,
+                                            liveGroups = services.honkRuntime.groups.value,
+                                        ).groups.map { it.now }
+                                    } else {
+                                        emptyList()
+                                    }
                                     val selectedTags = snapshot.selectorSelections.values.toSet() +
-                                        services.singBoxRuntime.state.value.proxies.groups.map { it.now }
+                                        activeGroupSelections
                                     launchOperation {
                                         val deletions = withContext(Dispatchers.Default) {
                                             when (action) {

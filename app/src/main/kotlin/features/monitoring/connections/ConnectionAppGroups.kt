@@ -3,7 +3,7 @@
 
 package features.monitoring.connections
 
-import engine.singbox.runtime.SingBoxConnection
+import features.monitoring.SingBoxConnection
 import java.util.Locale
 
 /**

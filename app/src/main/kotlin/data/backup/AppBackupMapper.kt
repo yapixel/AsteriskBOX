@@ -4,8 +4,8 @@
 package data.backup
 
 import features.subscription.legacySubscriptionRequestHeaders
-import engine.singbox.config.DnsConfigurationMatchFields
-import engine.singbox.config.dnsConfigurationEntryTag
+import features.dns.DnsConfigurationMatchFields
+import features.dns.dnsConfigurationEntryTag
 
 import app.DefaultHonkNativeApiPort
 import app.normalizeAtpdTcpCongestion

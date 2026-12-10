@@ -13,12 +13,14 @@ import features.resources.ResourceFileDirectCidrIpv4Url
 import features.resources.ResourceFileDirectCidrIpv6Name
 import features.resources.ResourceFileDirectCidrIpv6Url
 import features.resources.ResourceFileGeoipCnUrl
+import features.resources.ResourceFileGeoipDatName
+import features.resources.ResourceFileGeoipDatUrl
 import features.resources.ResourceFileGeositeCnUrl
+import features.resources.ResourceFileGeositeDatName
+import features.resources.ResourceFileGeositeDatUrl
 import features.resources.ResourceFileGeositeGoogleUrl
-import features.resources.ResourceFileSingBoxCoreName
 import features.resources.ResourceFileSourceCustom
 import features.resources.ResourceFileSourceDefault
-import features.resources.SingBoxCoreVersion
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -113,11 +115,7 @@ data class OutboundState(
 }
 
 val SupportedSingBoxEndpointTypes = listOf(
-    "wireguard",
     "tailscale",
-    "openconnect",
-    "openvpn-client",
-    "masque-client",
 )
 
 @Stable
@@ -297,16 +295,14 @@ internal fun AppState.toHonkCompileOptions(): HonkCompileOptions =
 enum class ResourceFileKind(
     val fileName: String,
 ) {
-    SingBoxCore(ResourceFileSingBoxCoreName),
+    GeositeDat(ResourceFileGeositeDatName),
+    GeoipDat(ResourceFileGeoipDatName),
     DirectCidrIpv4(ResourceFileDirectCidrIpv4Name),
     DirectCidrIpv6(ResourceFileDirectCidrIpv6Name),
     ;
 
     val displayName: String
-        get() = when (this) {
-            SingBoxCore -> "sing-box $SingBoxCoreVersion"
-            else -> fileName
-        }
+        get() = fileName
 }
 
 @Stable
@@ -498,6 +494,8 @@ data class ResourceFilesStatus(
 
 data class ResourceFileUpdateSource(
     val id: Int,
+    val geositeDatUrl: String = ResourceFileGeositeDatUrl,
+    val geoipDatUrl: String = ResourceFileGeoipDatUrl,
     val geositeGoogleUrl: String,
     val geositeCnUrl: String,
     val geoipCnUrl: String,
@@ -508,6 +506,8 @@ data class ResourceFileUpdateSource(
 val ResourceFileUpdateSources = listOf(
     ResourceFileUpdateSource(
         id = ResourceFileSourceDefault,
+        geositeDatUrl = ResourceFileGeositeDatUrl,
+        geoipDatUrl = ResourceFileGeoipDatUrl,
         geositeGoogleUrl = ResourceFileGeositeGoogleUrl,
         geositeCnUrl = ResourceFileGeositeCnUrl,
         geoipCnUrl = ResourceFileGeoipCnUrl,
@@ -708,7 +708,8 @@ fun AppState.resourceFileUpdateSource(): ResourceFileUpdateSource {
 
 fun ResourceFileUpdateSource.urlFor(kind: ResourceFileKind): String? =
     when (kind) {
-        ResourceFileKind.SingBoxCore -> null
+        ResourceFileKind.GeositeDat -> geositeDatUrl
+        ResourceFileKind.GeoipDat -> geoipDatUrl
         ResourceFileKind.DirectCidrIpv4 -> directCidrIpv4Url
         ResourceFileKind.DirectCidrIpv6 -> directCidrIpv6Url
     }

@@ -8,7 +8,7 @@ import app.modes.OutboundListLayoutAuto
 import app.modes.OutboundListLayoutDouble
 import app.modes.OutboundListLayoutMultiple
 import app.modes.OutboundListLayoutSingle
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import features.importing.ImportOutcome
 import features.subscription.runtime.fetchMihomoProvider
 import kotlinx.serialization.json.JsonObject
@@ -59,7 +59,7 @@ private object DefaultMihomoProviderFetcher : MihomoProviderFetcher {
 
 internal suspend fun parseOutboundImportContent(
     content: String,
-    jsonFormatter: SingBoxOutboundConfigFormatter = LibboxSingBoxOutboundConfigFormatter,
+    jsonFormatter: SingBoxOutboundConfigFormatter = JsonSingBoxOutboundConfigFormatter,
     providerFetcher: MihomoProviderFetcher = DefaultMihomoProviderFetcher,
     sourceUrl: String? = null,
 ): ImportOutcome<ImportedSingBoxOutbound> {

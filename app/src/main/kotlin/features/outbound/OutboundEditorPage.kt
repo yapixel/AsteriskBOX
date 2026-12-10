@@ -51,8 +51,7 @@ import app.LocalIsWideScreen
 import app.LocalNavigator
 import app.collectAppState
 import app.selectableDetourOutbounds
-import engine.singbox.config.SingBoxJson
-import engine.singbox.plugin.xrayOnlyVlessTransportFeatures
+import engine.network.SingBoxJson
 import features.logs.FailureLogContext
 import features.settings.SettingsDropdownRow
 import features.settings.SettingsSectionCard

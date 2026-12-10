@@ -13,7 +13,7 @@ internal fun isSupportedCustomResourceName(name: String): Boolean {
 }
 
 internal fun isSupportedResourceName(name: String): Boolean =
-    ResourceFileKind.entries.any { it != ResourceFileKind.SingBoxCore && it.fileName == name } ||
+    ResourceFileKind.entries.any { it.fileName == name } ||
         isSupportedCustomResourceName(name)
 
-private val SupportedResourceExtensions = setOf("srs", "json", "hosts")
+private val SupportedResourceExtensions = setOf("srs", "json", "hosts", "dat")

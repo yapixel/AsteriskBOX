@@ -5,17 +5,19 @@ package features.monitoring
 
 import android.content.Context
 import android.os.SystemClock
-import app.modes.isRootRunMode
 import data.AndroidAppStateStore
+import engine.atpd.AtpdRuntimeStatus
+import engine.honk.runtime.HonkConnection
+import engine.honk.runtime.HonkConnectionList
+import engine.honk.runtime.HonkDnsLogRecord
+import engine.honk.runtime.HonkRuntimeRepository
+import engine.honk.runtime.HonkTrafficPoint
+import engine.network.DnsAnswer
+import engine.network.DnsEvent
+import engine.network.DnsEventUpdate
 import engine.proxy.LocalProxyLoopbackAddress
 import engine.proxy.LocalProxyRuntime
 import engine.proxy.toLocalProxyOptions
-import engine.singbox.runtime.ConnectionRouteKind
-import engine.singbox.runtime.SingBoxConnection
-import engine.singbox.runtime.SingBoxConnectionsState
-import engine.singbox.runtime.SingBoxRuntimeRepository
-import engine.singbox.runtime.connectionCounts
-import engine.singbox.runtime.resolvedConnectionRoute
 import features.home.HomeFlowCityGeoCache
 import features.home.HomeGeoIpCountryIndex
 import features.home.HomeProxyCountryFlow
@@ -40,6 +42,11 @@ import features.monitoring.resource.calculateProcessCpuPercent
 import features.monitoring.traffic.TrafficLedgerSample
 import features.monitoring.traffic.TrafficLedgerStore
 import features.monitoring.traffic.localTrafficDay
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.time.Instant
+import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +63,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -63,20 +72,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import system.AndroidRootShellGateway
 import utils.encodeBase64
-import java.net.InetSocketAddress
-import java.net.Proxy
-import kotlin.time.Duration.Companion.milliseconds
 
 internal class MonitoringRepository(
     private val appScope: CoroutineScope,
     context: Context,
     rootAccess: AndroidRootShellGateway,
     private val stateStore: AndroidAppStateStore,
-    private val singBoxRuntime: SingBoxRuntimeRepository,
+    private val honkRuntime: HonkRuntimeRepository,
 ) {
-    private val processStatsSource = AndroidProcessStatsSource(context, rootAccess)
+    private val processStatsSource = AndroidProcessStatsSource(rootAccess, honkRuntime)
     private val appContext = context.applicationContext
     private val networkMonitor = AndroidNetworkMonitor(context)
     private val publicNetworkProbeClient = PublicNetworkProbeClient(
@@ -86,6 +95,9 @@ internal class MonitoringRepository(
     private val dnsCollector by lazy { DnsMonitorCollector(context.applicationContext) }
     private var previousProcessSnapshot: ProcessTickSnapshot? = null
     private var previousProcessSource: ProcessStatsSourceKind? = null
+    private var trackedSessionPid: Int? = null
+    private var trackedSessionStartMillis: Long = 0L
+    private var previousSessionUptimeSec: Long = 0L
     private var networkPageWasVisible = false
     private var networkPageSessionId: String? = null
     private var publicProbeGeneration = 0L
@@ -93,8 +105,10 @@ internal class MonitoringRepository(
     private var publicProbeNetworkPageScoped = false
     private var homeProbeProxyRunning: Boolean? = null
     private var homeProbeContextKey: String? = null
+
     @Volatile
     private var directSystemNetworkProbe: Boolean = false
+
     @Volatile
     private var connectionDetailsCollected: Boolean = false
     private var lastPublicProbeCompletedAtMillis: Long = 0L
@@ -167,11 +181,7 @@ internal class MonitoringRepository(
 
     val state: StateFlow<MonitoringState> = mutableState.asStateFlow()
     val dns get() = dnsCollector.state
-    val dnsAvailable: Flow<Boolean> = stateStore.state
-        .map { it.runMode to it.proxyRunning }
-        .distinctUntilChanged()
-        .map { (runMode, _) -> singBoxRuntime.usesBundledCore(runMode) }
-        .distinctUntilChanged()
+    val dnsAvailable: Flow<Boolean> = flowOf(true)
 
     init {
         appScope.launch {
@@ -196,8 +206,9 @@ internal class MonitoringRepository(
                     coroutineScope {
                         if (plan.observeRuntimeSummary) {
                             launch {
-                                singBoxRuntime.state
-                                    .map { runtime -> runtime.running }
+                                combine(stateStore.state, honkRuntime.status) { app, status ->
+                                    app.proxyRunning && status.coreRunning
+                                }
                                     .distinctUntilChanged()
                                     .collect(::refreshRuntimeSummary)
                             }
@@ -217,29 +228,59 @@ internal class MonitoringRepository(
     }
 
     private suspend fun collectDnsEvents() {
-        val target = combine(stateStore.state, singBoxRuntime.state) { app, runtime ->
-            val coreEpoch = runtime.serviceStartedAtMillis.takeIf { it > 0L }
-            DnsMonitorTarget(app.runMode, coreEpoch, runtime.running && coreEpoch != null)
+        val target = combine(stateStore.state, honkRuntime.status) { app, status ->
+            val pid = status.corePid?.toLong()
+            DnsMonitorTarget(app.runMode, pid, app.proxyRunning && status.coreRunning && status.apiReady)
                 .takeIf { app.proxyRunning }
         }.distinctUntilChanged()
-        dnsCollector.observe(target) { singBoxRuntime.dnsEvents(stateStore.state.value) }
+        dnsCollector.observe(target) { pollHonkDnsEvents() }
+    }
+
+    private fun pollHonkDnsEvents(): Flow<DnsEventUpdate> = flow {
+        emit(DnsEventUpdate.Ready)
+        var nextSequence = 1L
+        val seenIds = LinkedHashSet<String>()
+        while (currentCoroutineContext().isActive) {
+            val client = honkRuntime.currentClient()
+            if (client != null) {
+                val response = client.getDnsLog(limit = 200).getOrNull()
+                if (response != null) {
+                    for (record in response.records) {
+                        val dedupKey = record.id.ifBlank {
+                            "${record.observedAt}:${record.question?.name.orEmpty()}:${record.question?.rtype.orEmpty()}"
+                        }
+                        if (!seenIds.add(dedupKey)) continue
+                        if (seenIds.size > MaxSeenDnsIds) {
+                            val oldest = seenIds.iterator().next()
+                            seenIds.remove(oldest)
+                        }
+                        emit(DnsEventUpdate.Received(record.toDnsEvent(nextSequence++)))
+                    }
+                }
+            }
+            delay(DnsPollIntervalMillis.milliseconds)
+        }
     }
 
     fun connectionOverlayStats(): Flow<ConnectionOverlayStats> {
-        val traffic = singBoxRuntime.state
-            .map { runtime -> runtime.traffic.takeIf { runtime.running && it.connected } }
-            .distinctUntilChanged()
-            .map { current ->
+        val traffic = combine(
+            stateStore.state,
+            honkRuntime.status,
+            honkRuntime.trafficStats,
+            honkRuntime.trafficHistory,
+        ) { appState, status, summary, history ->
+            if (!appState.proxyRunning || !status.coreRunning || summary == null) {
+                ConnectionOverlayStats()
+            } else {
                 ConnectionOverlayStats(
-                    uploadRate = current?.latest?.up,
-                    downloadRate = current?.latest?.down,
-                    sessionUploadBytes = current?.totalUp,
-                    sessionDownloadBytes = current?.totalDown,
-                    trafficSamples = current?.let {
-                        singBoxRuntime.trafficHistorySnapshot(ConnectionOverlayTrafficSampleLimit)
-                    }.orEmpty(),
+                    uploadRate = summary.rates?.uploadBytesPerSecondLong ?: 0L,
+                    downloadRate = summary.rates?.downloadBytesPerSecondLong ?: 0L,
+                    sessionUploadBytes = summary.bytes.uploadLong,
+                    sessionDownloadBytes = summary.bytes.downloadLong,
+                    trafficSamples = history.takeLast(ConnectionOverlayTrafficSampleLimit).map(HonkTrafficPoint::toSample),
                 )
             }
+        }.distinctUntilChanged()
         val resources = state.map { it.resource.cpuPercent to it.resource.memoryBytes }.distinctUntilChanged()
         return combine(traffic, resources) { stats, (cpuPercent, memoryBytes) ->
             stats.copy(cpuPercent = cpuPercent, memoryBytes = memoryBytes)
@@ -259,7 +300,8 @@ internal class MonitoringRepository(
         }
     }
 
-    suspend fun probeProxyEntry(hosts: List<String>, family: AddressFamily?) = networkMonitor.probeProxyEntry(hosts, family)
+    suspend fun probeProxyEntry(hosts: List<String>, family: AddressFamily?) =
+        networkMonitor.probeProxyEntry(hosts, family)
 
     fun refreshPublicNetworkProbe(family: AddressFamily? = null) {
         startPublicNetworkProbe(family)
@@ -285,13 +327,9 @@ internal class MonitoringRepository(
         startPublicNetworkProbe(AddressFamily.Ipv4, networkPageScoped = false)
     }
 
-    // Home only shows the public IPv4. Re-entering Home (tab switch, foreground) reuses a recent
-    // result instead of contacting the third-party probe endpoints again; a proxy start/stop changes
-    // the egress address, so it invalidates the cached value.
     private fun refreshHomePublicIpv4() {
         val proxyRunning = stateStore.state.value.proxyRunning
         val probe = mutableState.value.network.publicProbe
-        // Throttle on the last completed attempt (success or failure) so an unreachable endpoint isn't hammered.
         val lastCompletedAt = lastPublicProbeCompletedAtMillis
         val age = System.currentTimeMillis() - lastCompletedAt
         val fresh = lastCompletedAt > 0L && age in 0 until HomePublicProbeMinIntervalMillis
@@ -313,19 +351,16 @@ internal class MonitoringRepository(
             AndroidAppLogger.debug(LogTag, "Discarded close request for vanished connection: $connectionId")
             return Result.success(Unit)
         }
-        val result = singBoxRuntime.closeConnection(stateStore.state.value, connectionId)
-        if (result.isFailure) return result.map { }
-        if (result.getOrNull() == false) {
-            AndroidAppLogger.debug(LogTag, "Connection vanished before it could be closed: $connectionId")
-        }
+        val result = honkRuntime.closeConnection(connectionId)
+        if (result.isFailure) return result
         refreshConnections()
         return Result.success(Unit)
     }
 
     suspend fun closeAllConnections(): Result<Unit> {
-        val result = singBoxRuntime.closeAllConnections(stateStore.state.value)
+        val result = honkRuntime.closeAllConnections()
         if (result.isSuccess) refreshConnections()
-        return result
+        return result.map { }
     }
 
     private fun refreshRuntimeSummary(running: Boolean) {
@@ -367,7 +402,6 @@ internal class MonitoringRepository(
                 }
             } else {
                 val reading = processStatsSource.read(appState)
-                val isVpnMode = !appState.runMode.isRootRunMode()
                 val baseline = previousProcessSnapshot.takeIf {
                     previousProcessSource == reading?.source
                 }
@@ -381,18 +415,18 @@ internal class MonitoringRepository(
                         uptimeMillis = current.uptimeMillis,
                     )
                 }
-                if (reading != null || isVpnMode) {
-                    previousProcessSnapshot = reading?.snapshot
-                    previousProcessSource = reading?.source
+                if (reading != null) {
+                    previousProcessSnapshot = reading.snapshot
+                    previousProcessSource = reading.source
                 }
                 val timestampMillis = System.currentTimeMillis()
                 mutableState.update { current ->
                     val latestAppState = stateStore.state.value
-                    if (!latestAppState.proxyRunning || latestAppState.runMode != appState.runMode) {
+                    if (!latestAppState.proxyRunning) {
                         return@update current
                     }
-                    val fallbackResource = current.resource.takeUnless { isVpnMode }
-                    val memoryBytes = if (isVpnMode) reading?.memoryBytes else current.resource.memoryBytes
+                    val fallbackResource = current.resource
+                    val memoryBytes = reading?.memoryBytes ?: current.resource.memoryBytes
                     val sample = ProcessStatsSample(
                         timestampMillis = timestampMillis,
                         cpuPercent = cpuPercent,
@@ -410,19 +444,19 @@ internal class MonitoringRepository(
                         resource = current.resource.copy(
                             cpuPercent = when {
                                 cpuPercent != null -> cpuPercent
-                                reading == null || sameProcess -> fallbackResource?.cpuPercent
+                                reading == null || sameProcess -> fallbackResource.cpuPercent
                                 else -> null
                             },
                             memoryBytes = memoryBytes,
-                            memoryLimitBytes = if (isVpnMode) null else current.resource.memoryLimitBytes,
-                            source = reading?.source ?: fallbackResource?.source,
-                            uptimeMillis = reading?.uptimeMillis ?: fallbackResource?.uptimeMillis,
+                            memoryLimitBytes = current.resource.memoryLimitBytes,
+                            source = reading?.source ?: fallbackResource.source,
+                            uptimeMillis = reading?.uptimeMillis ?: fallbackResource.uptimeMillis,
                             uptimeMeasuredAtElapsedMillis = if (reading?.uptimeMillis != null) {
                                 SystemClock.elapsedRealtime()
                             } else {
-                                fallbackResource?.uptimeMeasuredAtElapsedMillis ?: 0L
+                                fallbackResource.uptimeMeasuredAtElapsedMillis
                             },
-                            processId = reading?.snapshot?.pid ?: fallbackResource?.processId,
+                            processId = reading?.snapshot?.pid ?: fallbackResource.processId,
                             sampleIntervalMillis = intervalMillis,
                             fifteenMinuteSamples = history?.fifteenMinutes.orEmpty(),
                             oneHourSamples = history?.oneHour.orEmpty(),
@@ -453,15 +487,14 @@ internal class MonitoringRepository(
                         ),
                     )
                 }
-            } else if (appState.runMode.isRootRunMode()) {
-                val statusMemoryBytes = singBoxRuntime.state.value.memory.inUseBytes.takeIf { it > 0L }
-                val memoryBytes = singBoxRuntime.refreshMemoryNow(appState) ?: statusMemoryBytes
-                val memoryLimitBytes = singBoxRuntime.state.value.memory.osLimitBytes.takeIf { it > 0L }
+            } else {
+                val mem = honkRuntime.currentClient()?.getMemory()?.getOrNull()
+                    ?: honkRuntime.memoryMetrics.value
+                val memoryBytes = mem?.process?.rssBytesLong?.takeIf { it > 0L }
+                    ?: honkRuntime.status.value.memoryBytes.takeIf { it > 0L }
+                val memoryLimitBytes = mem?.cgroup?.limitBytes?.toLongOrNull()?.takeIf { it > 0L }
                 mutableState.update { current ->
-                    val latestAppState = stateStore.state.value
-                    if (!latestAppState.proxyRunning || latestAppState.runMode != appState.runMode) {
-                        return@update current
-                    }
+                    if (!stateStore.state.value.proxyRunning) return@update current
                     current.copy(
                         resource = current.resource.copy(
                             memoryBytes = memoryBytes ?: current.resource.memoryBytes,
@@ -481,36 +514,40 @@ internal class MonitoringRepository(
     private suspend fun collectTrafficStats(intervalMillis: Long) {
         try {
             while (currentCoroutineContext().isActive) {
-                val runtime = singBoxRuntime.state.value
                 val appState = stateStore.state.value
-                val connected = appState.proxyRunning && runtime.running && runtime.traffic.connected
+                val status = honkRuntime.status.value
+                if (appState.proxyRunning && status.coreRunning && status.apiReady) {
+                    honkRuntime.refreshRuntime()
+                }
+                val traffic = honkRuntime.trafficStats.value
+                val connected = appState.proxyRunning && status.coreRunning && traffic != null
                 val now = System.currentTimeMillis()
                 val today = localTrafficDay(now)
-                if (!connected) {
+                if (!connected || traffic == null) {
+                    trackedSessionPid = null
+                    trackedSessionStartMillis = 0L
+                    previousSessionUptimeSec = 0L
                     updateTrafficSummary(
                         ledger = trafficLedgerStore.snapshot(),
                         today = today,
                         runtimeTraffic = null,
                     )
                 } else {
-                    val runtimeTraffic = runtime.traffic
-                    val observedAt = runtimeTraffic.latest.timestampMillis
-                    val sourceId = if (appState.runMode.isRootRunMode()) {
-                        "root:${appState.runMode}"
-                    } else {
-                        "embedded:${appState.runMode}"
-                    }
-                    val serviceStartedAtMillis = runtime.serviceStartedAtMillis
-                    val ledger = if (serviceStartedAtMillis > 0L) {
+                    val sessionStart = resolveStableSessionStartMillis(status, now)
+                    val upTotal = traffic.bytes.uploadLong
+                    val downTotal = traffic.bytes.downloadLong
+                    val upRate = traffic.rates?.uploadBytesPerSecondLong ?: 0L
+                    val downRate = traffic.rates?.downloadBytesPerSecondLong ?: 0L
+                    val ledger = if (sessionStart > 0L) {
                         trafficLedgerStore.update(
                             TrafficLedgerSample(
-                                sessionId = "$sourceId:$serviceStartedAtMillis",
-                                serviceStartedAtMillis = serviceStartedAtMillis,
-                                uploadTotalBytes = runtimeTraffic.totalUp,
-                                downloadTotalBytes = runtimeTraffic.totalDown,
-                                observedAtMillis = observedAt,
-                                localDay = localTrafficDay(observedAt),
-                                sourceId = sourceId,
+                                sessionId = "hurge:${status.corePid ?: 0}:$sessionStart",
+                                serviceStartedAtMillis = sessionStart,
+                                uploadTotalBytes = upTotal,
+                                downloadTotalBytes = downTotal,
+                                observedAtMillis = now,
+                                localDay = localTrafficDay(now),
+                                sourceId = "hurge",
                             ),
                         ).ledger
                     } else {
@@ -520,10 +557,10 @@ internal class MonitoringRepository(
                         ledger = ledger,
                         today = today,
                         runtimeTraffic = TrafficRuntimeSummary(
-                            uploadBytesPerSecond = runtimeTraffic.latest.up,
-                            downloadBytesPerSecond = runtimeTraffic.latest.down,
-                            sessionUploadBytes = runtimeTraffic.totalUp,
-                            sessionDownloadBytes = runtimeTraffic.totalDown,
+                            uploadBytesPerSecond = upRate,
+                            downloadBytesPerSecond = downRate,
+                            sessionUploadBytes = upTotal,
+                            sessionDownloadBytes = downTotal,
                         ),
                     )
                 }
@@ -534,6 +571,17 @@ internal class MonitoringRepository(
                 trafficLedgerStore.flush()
             }
         }
+    }
+
+    private fun resolveStableSessionStartMillis(status: AtpdRuntimeStatus, nowMillis: Long): Long {
+        val pid = status.corePid
+        val uptimeSec = status.uptimeSec
+        if (pid == null || pid != trackedSessionPid || uptimeSec < previousSessionUptimeSec || trackedSessionStartMillis <= 0L) {
+            trackedSessionPid = pid
+            trackedSessionStartMillis = (nowMillis - uptimeSec.coerceAtLeast(0L) * 1_000L).coerceAtLeast(1L)
+        }
+        previousSessionUptimeSec = uptimeSec
+        return trackedSessionStartMillis
     }
 
     private suspend fun collectConnections(
@@ -567,17 +615,19 @@ internal class MonitoringRepository(
                 }
 
                 includeDetails && current.connections.snapshot.updatedAtMillis == 0L -> {
-                current.copy(connections = current.connections.copy(status = ConnectionMonitorStatus.Loading, error = ""))
+                    current.copy(connections = current.connections.copy(status = ConnectionMonitorStatus.Loading, error = ""))
                 }
 
                 else -> current
             }
         }
-        if (!includeDetails) {
-            singBoxRuntime.getConnections(appState)
-                .onSuccess { snapshot ->
-                    val counts = snapshot.connections.connectionCounts()
-                    val proxyFlows = computeProxyCountryFlows(snapshot.connections)
+        val result = honkRuntime.refreshConnections()
+        result
+            .onSuccess { list ->
+                val snapshot = list.toConnectionsState(System.currentTimeMillis())
+                val counts = snapshot.connections.connectionCounts()
+                val proxyFlows = computeProxyCountryFlows(snapshot.connections)
+                if (!includeDetails) {
                     mutableState.update { current ->
                         current.copy(
                             connections = MonitoringConnectionsSummary(
@@ -589,47 +639,29 @@ internal class MonitoringRepository(
                             ),
                         )
                     }
-                }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
+                } else {
                     mutableState.update { current ->
+                        val detailSnapshot = deriveConnectionRates(
+                            previous = current.connections.snapshot.takeIf { it.updatedAtMillis > 0L },
+                            current = snapshot,
+                        )
                         current.copy(
-                            connections = current.connections.copy(
-                                snapshot = SingBoxConnectionsState(),
-                                status = ConnectionMonitorStatus.Error,
-                                error = error.message.orEmpty(),
-                                stale = false,
+                            connections = MonitoringConnectionsSummary(
+                                activeCount = counts.activeCount,
+                                directCount = counts.directCount,
+                                proxyCount = counts.proxyCount,
+                                proxyFlows = proxyFlows,
+                                uploadBytesPerSecond = detailSnapshot.connections
+                                    .sumKnownRates(SingBoxConnection::uploadBytesPerSecond),
+                                downloadBytesPerSecond = detailSnapshot.connections
+                                    .sumKnownRates(SingBoxConnection::downloadBytesPerSecond),
+                                sessionUploadBytes = detailSnapshot.uploadTotalBytes,
+                                sessionDownloadBytes = detailSnapshot.downloadTotalBytes,
+                                snapshot = detailSnapshot,
+                                status = ConnectionMonitorStatus.Available,
                             ),
                         )
                     }
-                }
-            return@withLock
-        }
-        singBoxRuntime.getConnections(appState)
-            .onSuccess { snapshot ->
-                val counts = snapshot.connections.connectionCounts()
-                val proxyFlows = computeProxyCountryFlows(snapshot.connections)
-                mutableState.update { current ->
-                    val detailSnapshot = deriveConnectionRates(
-                        previous = current.connections.snapshot.takeIf { it.updatedAtMillis > 0L },
-                        current = snapshot,
-                    )
-                    current.copy(
-                        connections = MonitoringConnectionsSummary(
-                            activeCount = counts.activeCount,
-                            directCount = counts.directCount,
-                            proxyCount = counts.proxyCount,
-                            proxyFlows = proxyFlows,
-                            uploadBytesPerSecond = detailSnapshot.connections
-                                .sumKnownRates(SingBoxConnection::uploadBytesPerSecond),
-                            downloadBytesPerSecond = detailSnapshot.connections
-                                .sumKnownRates(SingBoxConnection::downloadBytesPerSecond),
-                            sessionUploadBytes = detailSnapshot.uploadTotalBytes,
-                            sessionDownloadBytes = detailSnapshot.downloadTotalBytes,
-                            snapshot = detailSnapshot,
-                            status = ConnectionMonitorStatus.Available,
-                        ),
-                    )
                 }
             }
             .onFailure { error ->
@@ -637,10 +669,10 @@ internal class MonitoringRepository(
                 mutableState.update { current ->
                     current.copy(
                         connections = current.connections.copy(
-                            snapshot = current.connections.snapshot,
+                            snapshot = if (includeDetails) current.connections.snapshot else SingBoxConnectionsState(),
                             status = ConnectionMonitorStatus.Error,
                             error = error.message.orEmpty(),
-                            stale = current.connections.snapshot.updatedAtMillis > 0L,
+                            stale = includeDetails && current.connections.snapshot.updatedAtMillis > 0L,
                         ),
                     )
                 }
@@ -677,7 +709,6 @@ internal class MonitoringRepository(
             }
         } else if (!visible && networkPageWasVisible) {
             networkPageWasVisible = false
-            // Leaving the network page must not cancel a probe the home dashboard is waiting on.
             if (!publicProbeNetworkPageScoped) return
             publicProbeGeneration += 1L
             publicProbeJob?.cancel()
@@ -756,9 +787,6 @@ internal class MonitoringRepository(
 
     private fun resolvePublicProbeProxy(): PublicProbeProxy? {
         val appState = stateStore.state.value
-        // The control runtime can remain connected while the proxy service is stopped, and
-        // when a system VPN owns the device exit (bypass or non-overridden VPN), probing
-        // directly via the default system network reflects the actual VPN exit IP.
         if (!appState.proxyRunning || directSystemNetworkProbe) return null
         val runtimeOptions = LocalProxyRuntime.current()
         val options = runtimeOptions ?: appState.toLocalProxyOptions()
@@ -904,6 +932,142 @@ private data class TrafficRuntimeSummary(
     val sessionDownloadBytes: Long,
 )
 
+private fun HonkTrafficPoint.toSample(): SingBoxTrafficSample = SingBoxTrafficSample(
+    up = uploadBytesPerSecondLong,
+    down = downloadBytesPerSecondLong,
+    timestampMillis = parseIsoEpochMillis(sampledAt) ?: System.currentTimeMillis(),
+)
+
+private fun HonkConnectionList.toConnectionsState(nowMillis: Long): SingBoxConnectionsState {
+    val all = (tcp.map { it.toMonitoringConnection("tcp") } + udp.map { it.toMonitoringConnection("udp") })
+    val totalUp = all.fold(0L) { acc, conn -> acc + conn.uploadBytes.coerceAtLeast(0L) }
+    val totalDown = all.fold(0L) { acc, conn -> acc + conn.downloadBytes.coerceAtLeast(0L) }
+    return SingBoxConnectionsState(
+        uploadTotalBytes = totalUp,
+        downloadTotalBytes = totalDown,
+        connections = all,
+        updatedAtMillis = parseIsoEpochMillis(observedAt) ?: nowMillis,
+    )
+}
+
+private fun HonkConnection.toMonitoringConnection(networkName: String): SingBoxConnection {
+    val destination = domain?.takeIf { it.isNotBlank() } ?: dst.orEmpty()
+    val destinationIp = dst?.let(::extractHostWithoutPort).orEmpty()
+    val outboundName = outbound.orEmpty()
+    val effectiveChain = if (chain.isNotEmpty()) {
+        chain
+    } else {
+        listOfNotNull(outboundName.takeIf(String::isNotBlank))
+    }
+    val isDirect = outboundName.equals("direct", ignoreCase = true) ||
+        effectiveChain.lastOrNull().equals("direct", ignoreCase = true)
+    return SingBoxConnection(
+        id = id,
+        network = networkName,
+        inboundType = ingress?.takeIf { it.isNotBlank() } ?: observedBy,
+        sourceAddress = src.orEmpty(),
+        destinationAddress = destination,
+        destinationIp = destinationIp,
+        process = pname.orEmpty(),
+        processPath = processPath.orEmpty(),
+        uid = null,
+        outbound = outboundName,
+        outboundType = if (isDirect) "direct" else "proxy",
+        chains = effectiveChain,
+        rule = ruleExpression?.takeIf { it.isNotBlank() } ?: ruleId.orEmpty(),
+        uploadBytes = uploadBytesLong,
+        downloadBytes = downloadBytesLong,
+        uploadBytesPerSecond = uploadBytesPerSecond?.toLongOrNull(),
+        downloadBytesPerSecond = downloadBytesPerSecond?.toLongOrNull(),
+        startedAtMillis = parseIsoEpochMillis(startedAt),
+    )
+}
+
+private fun HonkDnsLogRecord.toDnsEvent(seq: Long): DnsEvent {
+    val qname = question?.name.orEmpty().ifBlank { "." }
+    val qtype = parseDnsQtype(question?.rtype)
+    val mappedStatus = when (status.trim().lowercase(Locale.ROOT)) {
+        "ok", "noerror", "answered", "cached" -> "answered"
+        "timeout", "timed_out" -> "timeout"
+        else -> if (status.isBlank()) "answered" else "failed"
+    }
+    val routeObj = route as? JsonObject
+    val outboundTag = (routeObj?.get("outbound") as? JsonPrimitive)?.contentOrNull
+        ?: (routeObj?.get("target") as? JsonPrimitive)?.contentOrNull
+    val normalizedRoute = when {
+        outboundTag.equals("direct", ignoreCase = true) -> "direct"
+        !outboundTag.isNullOrBlank() -> "proxy"
+        else -> null
+    }
+    val parsedAnswers = answers.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val data = (obj["data"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["value"] as? JsonPrimitive)?.contentOrNull
+            ?: return@mapNotNull null
+        DnsAnswer(
+            name = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: qname,
+            type = parseDnsQtype((obj["type"] as? JsonPrimitive)?.contentOrNull ?: question?.rtype),
+            data = data,
+        )
+    }
+    return DnsEvent(
+        seq = seq,
+        time = parseIsoEpochMillis(observedAt) ?: System.currentTimeMillis(),
+        delay = elapsedMs,
+        qname = qname,
+        qtype = qtype,
+        status = mappedStatus,
+        rcode = if (mappedStatus == "answered") 0 else 2,
+        answers = parsedAnswers,
+        answerSource = if (cached) "cache" else null,
+        upstream = upstream,
+        uid = null,
+        route = normalizedRoute,
+        outboundTag = outboundTag,
+    )
+}
+
+private fun parseDnsQtype(raw: String?): Int = when (raw?.trim()?.uppercase(Locale.ROOT)) {
+    "A" -> 1
+    "NS" -> 2
+    "CNAME" -> 5
+    "SOA" -> 6
+    "PTR" -> 12
+    "MX" -> 15
+    "TXT" -> 16
+    "AAAA" -> 28
+    "SRV" -> 33
+    "NAPTR" -> 35
+    "DS" -> 43
+    "RRSIG" -> 46
+    "DNSKEY" -> 48
+    "SVCB" -> 64
+    "HTTPS" -> 65
+    "ANY" -> 255
+    "CAA" -> 257
+    else -> raw?.toIntOrNull() ?: 1
+}
+
+private fun parseIsoEpochMillis(raw: String?): Long? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
+}
+
+private fun extractHostWithoutPort(endpoint: String): String {
+    val trimmed = endpoint.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed.startsWith('[')) {
+        val close = trimmed.indexOf(']')
+        if (close > 1) return trimmed.substring(1, close)
+    }
+    val colon = trimmed.lastIndexOf(':')
+    return if (colon > 0 && trimmed.indexOf(':') == colon) {
+        trimmed.substring(0, colon)
+    } else {
+        trimmed
+    }
+}
+
 private fun List<SingBoxConnection>.sumKnownRates(selector: (SingBoxConnection) -> Long?): Long? {
     val rates = mapNotNull(selector)
     if (rates.isEmpty()) return null
@@ -914,6 +1078,8 @@ private fun List<SingBoxConnection>.sumKnownRates(selector: (SingBoxConnection) 
 
 private const val HomePublicProbeMinIntervalMillis = 5L * 60L * 1_000L
 private const val MemoryMonitoringIntervalMillis = 3_000L
+private const val DnsPollIntervalMillis = 1_000L
+private const val MaxSeenDnsIds = 1_000
 private const val InitialCpuSampleGapMillis = 250L
 private const val FastInitialRetryMillis = 300L
 private const val HomeExitLocationPrefsName = "home_exit_location_cache"

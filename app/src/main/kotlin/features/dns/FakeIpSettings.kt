@@ -5,7 +5,7 @@ package features.dns
 
 import engine.network.DefaultFakeIpIpv4Pool
 import engine.network.withoutIpv6FakeIpPool
-import engine.singbox.DefaultSingBoxDnsServers
+import app.DefaultSingBoxDnsServers
 import app.AppState
 import app.withReplacedManagedTag
 

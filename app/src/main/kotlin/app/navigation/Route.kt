@@ -24,9 +24,6 @@ sealed interface Route : NavKey {
     data object License : Route
 
     @Serializable
-    data object Plugins : Route
-
-    @Serializable
     data object CoreLogs : Route
 
     @Serializable
@@ -37,9 +34,6 @@ sealed interface Route : NavKey {
 
     @Serializable
     data class ResourceCidrEdit(val kind: ResourceFileKind) : Route
-
-    @Serializable
-    data object ConfigOverrideScript : Route
 
     @Serializable
     data class ResourceTextEdit(
@@ -98,7 +92,7 @@ sealed interface Route : NavKey {
     @Serializable
     data class EndpointEdit(
         val endpointId: Int = 0,
-        val type: String = "wireguard",
+        val type: String = "tailscale",
         val draftRemarks: String = "",
     ) : Route
 

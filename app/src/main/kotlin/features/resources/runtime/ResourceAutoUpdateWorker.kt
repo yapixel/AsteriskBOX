@@ -39,17 +39,16 @@ internal class ResourceAutoUpdateWorker(context: Context, parameters: WorkerPara
             progress.clear()
             return@withContext Result.success()
         }
-        // This worker may be what started the process: `proxyRunning` is not persisted and only the
-        // UI keeps it in sync for ROOT modes, so probe the proxy before choosing direct downloads.
+        // This worker may be what started the process: `proxyRunning` is not persisted,
+        // so probe the Hurge supervisor before choosing direct downloads.
         synchronizeProxyStatus(
             currentState = { application.stateStore.state.value },
             readStatus = { snapshot ->
-                runCatching { application.proxyEngine.status(snapshot.runMode, snapshot) }.getOrNull()
+                runCatching { application.proxyEngine.status(snapshot) }.getOrNull()
             },
             updateAppState = application.stateStore::update,
         )
         val state = application.stateStore.state.value
-        // Core urlFor() is null; reserved names are excluded from custom downloads too.
         val all = ResourceFileUpdateRequest.All(
             state.resourceFileUpdateSource(), state.resourceFileUpdateOptions(),
             state.customResourceFiles.filter { file ->

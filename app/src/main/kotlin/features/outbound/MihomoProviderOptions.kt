@@ -3,7 +3,7 @@
 
 package features.outbound
 
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import features.importing.ImportOutcome
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

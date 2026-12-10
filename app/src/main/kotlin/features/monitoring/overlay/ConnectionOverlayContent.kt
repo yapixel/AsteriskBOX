@@ -95,12 +95,12 @@ import app.AppState
 import app.R
 import app.modes.NetworkActivityStyleDotted
 import app.modes.NetworkActivityStyleLines
-import engine.singbox.runtime.SingBoxTrafficSample
 import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.ConnectionOverlayStats
 import features.monitoring.ConnectionOverlayTrafficSampleLimit
 import features.monitoring.MonitoringIntent
 import features.monitoring.MonitoringRepository
+import features.monitoring.SingBoxTrafficSample
 import features.monitoring.connections.ConnectionAppResolver
 import features.monitoring.dns.DnsRecord
 import features.monitoring.dns.dnsRcodeLabel

@@ -4,11 +4,11 @@
 package features.routing
 
 import androidx.compose.runtime.mutableStateMapOf
+import features.dns.DnsConfigurationMatchFields
 import features.dns.DnsConfigurationMatchEditor
-import engine.singbox.config.DnsConfigurationMatchFields
-import engine.singbox.config.mapDnsConfigurationTags
-import engine.singbox.config.DnsConfigurationServerTypes
+import features.dns.DnsConfigurationServerTypes
 import features.dns.hasValidDnsConfigurationMatchers
+import features.dns.mapDnsConfigurationTags
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -78,17 +78,16 @@ import app.collectAppState
 import app.managedInboundTags
 import app.managedRuleSetChoices
 import app.selectablePreferredByRouteEndpoints
-import engine.singbox.singBoxRuleMatcherValueError
 import app.selectableManagedOutbounds
+import engine.honk.config.validateHurgeConfiguration
+import engine.network.APP_GLOBAL_SELECTOR
 import engine.network.isCidrAddress
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
-import engine.singbox.config.withoutInactiveFields
+import engine.network.singBoxRuleMatcherValueError
 import features.logs.FailureLogContext
 import features.logs.reportFailure
-import features.proxy.app.AppPackagePickerAction
 import features.resources.runtime.singBoxRuleSetFiles
 import features.settings.SettingsDropdownRow
+import ui.components.AppPackagePickerAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -174,7 +173,7 @@ internal fun RoutingManagementPage(
                     "Invalid DNS configuration matcher reference"
                 }
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(context, candidateState)
+                    validateHurgeConfiguration(context, candidateState)
                 }
                 var committed = false
                 updateAppState { current ->
@@ -301,7 +300,7 @@ internal fun RoutingManagementPage(
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                validateSingBoxRuntimeConfiguration(context, candidateState)
+                                validateHurgeConfiguration(context, candidateState)
                             }
                             var committed = false
                             updateAppState { current ->

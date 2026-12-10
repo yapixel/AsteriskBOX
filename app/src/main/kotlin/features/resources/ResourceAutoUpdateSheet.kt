@@ -37,13 +37,11 @@ import ui.theme.AsteriskShapeTokens
 internal fun ResourceAutoUpdateSheet(
     show: Boolean,
     enabled: Boolean,
-    coreAutoUpdateEnabled: Boolean,
     interval: String,
     onDismissRequest: () -> Unit,
-    onSave: (Boolean, Boolean, String) -> Unit,
+    onSave: (Boolean, String) -> Unit,
 ) {
     var enabledDraft by rememberSaveable(show) { mutableStateOf(enabled) }
-    var coreEnabledDraft by rememberSaveable(show) { mutableStateOf(coreAutoUpdateEnabled) }
     var intervalDraft by rememberSaveable(show) { mutableStateOf(interval) }
     val valid = resourceAutoUpdateIntervalMillis(true, intervalDraft) != null
     AsteriskModalBottomSheet(
@@ -58,7 +56,7 @@ internal fun ResourceAutoUpdateSheet(
         endAction = {
             AsteriskSaveButton(
                 enabled = valid,
-                onClick = { onSave(enabledDraft, coreEnabledDraft, intervalDraft.trim()) },
+                onClick = { onSave(enabledDraft, intervalDraft.trim()) },
             )
         },
     ) {
@@ -74,12 +72,6 @@ internal fun ResourceAutoUpdateSheet(
                 summary = stringResource(R.string.settings_resource_files_auto_update_summary),
                 checked = enabledDraft,
                 onCheckedChange = { enabledDraft = it },
-            )
-            ResourceAutoUpdateSwitch(
-                title = stringResource(R.string.settings_resource_files_core_auto_update_title),
-                summary = stringResource(R.string.settings_resource_files_core_auto_update_summary),
-                checked = coreEnabledDraft,
-                onCheckedChange = { coreEnabledDraft = it },
             )
             OutlinedTextField(
                 shape = AsteriskShapeTokens.InnerContainer,

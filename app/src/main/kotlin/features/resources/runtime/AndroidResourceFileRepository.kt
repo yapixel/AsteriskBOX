@@ -3,48 +3,47 @@
 
 package features.resources.runtime
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.net.Uri
-import app.R
 import app.AppState
 import app.CustomResourceFileState
+import app.R
 import app.ResourceFileKind
 import app.ResourceFileUpdateSource
 import app.ResourceFilesStatus
 import app.urlFor
-import app.modes.isRootRunMode
-import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import engine.atpd.AtpdRuntimePaths
+import engine.honk.config.validateHurgeConfiguration
+import engine.honk.runtime.HonkRuntimeRepository
+import features.resources.InvalidSingBoxJsonRuleSetException
 import features.resources.ResourceFileUpdateOptions
-import features.resources.isDirectCidrResource
-import features.resources.requireValidCidrResource
 import features.resources.ResourceTextEditorSnapshot
 import features.resources.ResourceTextFileOrigin
-import engine.root.publication.RootCoreRemovalCommand
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
-import features.resources.isSingBoxJsonRuleSet
+import features.resources.isDirectCidrResource
 import features.resources.isEditableResource
 import features.resources.isHostsResource
-import features.resources.SingBoxRuleSetFileFormat
-import features.resources.singBoxRuleSetFormatOrNull
-import engine.singbox.readSingBoxBinaryRuleSet
-import java.io.File
-import features.resources.runtime.writeResourceAtomically as writeAtomically
+import features.resources.isSingBoxJsonRuleSet
+import features.resources.requireValidCidrResource
 import features.resources.requireValidHostsResource
-import features.resources.InvalidSingBoxJsonRuleSetException
-import features.resources.resourceTextEditorSnapshot
 import features.resources.requireValidJsonRuleSetStructure
+import features.resources.resourceTextEditorSnapshot
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import system.AndroidRootShellGateway
 import system.RootShellGateway
 import system.ShellExecOptions
+import utils.shellQuote
+import features.resources.runtime.writeResourceAtomically as writeAtomically
 
 internal class AndroidResourceFileRepository(
     context: Context,
     private val currentAppState: () -> AppState,
     private val rootShell: RootShellGateway = AndroidRootShellGateway(),
+    private val honkRuntime: () -> HonkRuntimeRepository? = { null },
 ) {
     private val appContext = context.applicationContext
     private val store = AndroidResourceFileStore(appContext)
@@ -72,11 +71,10 @@ internal class AndroidResourceFileRepository(
                 output.write(content.toByteArray())
             }
         }
+
     suspend fun restoreBundledDefaults(resourceFileSource: Int): ResourceFilesStatus = withContext(Dispatchers.IO) {
         store.restoreBundledDefaults(resourceFileSource)
-        if (store.shouldPublishBundledSingBoxCore(resourceFileSource)) {
-            publishBundledCoreIfPossible()
-        }
+        syncAllGeodataToHurgeDataDir()
         synchronized(customResourceMutationLock) {
             store.restoreBundledCustomRuleSets(currentAppState().customResourceFiles)
         }
@@ -126,12 +124,14 @@ internal class AndroidResourceFileRepository(
         options: ResourceFileUpdateOptions,
         customResourceFiles: List<CustomResourceFileState> = emptyList(),
     ): ResourceFilesStatus = withContext(Dispatchers.IO) {
-        updateTargets(
+        val status = updateTargets(
             downloads = ResourceFileKind.entries.mapNotNull { kind -> kind.toDownloadTargetOrNull(source) } +
                 customResourceFiles.mapNotNull { customFile -> customFile.toDownloadTargetOrNull() },
             options = options,
             customResourceFiles = customResourceFiles,
         )
+        triggerHonkGeodataRefreshIfRunning()
+        status
     }
 
     suspend fun update(
@@ -140,11 +140,15 @@ internal class AndroidResourceFileRepository(
         options: ResourceFileUpdateOptions,
         customResourceFiles: List<CustomResourceFileState> = emptyList(),
     ): ResourceFilesStatus = withContext(Dispatchers.IO) {
-        updateTargets(
+        val status = updateTargets(
             downloads = listOfNotNull(kind.toDownloadTargetOrNull(source)),
             options = options,
             customResourceFiles = customResourceFiles,
         )
+        if (kind.isGeodataKind()) {
+            triggerHonkGeodataRefreshIfRunning()
+        }
+        status
     }
 
     suspend fun updateCustom(
@@ -191,7 +195,7 @@ internal class AndroidResourceFileRepository(
                 "Resource file update will use local proxy ${downloadProxy.host}:${downloadProxy.port}",
             )
         }
-        fun downloadOnly(indexed: IndexedValue<ResourceFileDownloadTarget>) {
+        suspend fun downloadOnly(indexed: IndexedValue<ResourceFileDownloadTarget>) {
             val index = indexed.index
             val download = indexed.value
             val workingFile = download.candidateFactory?.invoke() ?: download.targetFile
@@ -208,7 +212,7 @@ internal class AndroidResourceFileRepository(
                         ),
                     )
                 }
-                download.publishCandidate?.invoke(workingFile) ?: download.applyPermissions()
+                download.publishCandidate?.invoke(workingFile) ?: download.afterSaved?.invoke()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 if (error is AndroidResourceFileDownloadCancelledException) throw error
@@ -217,25 +221,12 @@ internal class AndroidResourceFileRepository(
                 if (download.candidateFactory != null) workingFile.delete()
             }
         }
-        suspend fun download(indexed: IndexedValue<ResourceFileDownloadTarget>) {
-            val download = indexed.value
-            try {
-                downloadOnly(indexed)
-                if (download.coreCandidate) {
-                    installOrPublishCoreCandidate {
-                        store.normalizeSingBoxCoreCandidate(download.targetFile)
-                    }
-                    store.markSingBoxCoreCustom(true)
-                }
-            } finally {
-                if (download.coreCandidate) download.targetFile.delete()
-            }
-        }
         val indexedDownloads = downloads.withIndex().toList()
         val result = runCatching {
             if (continueAfterFailure) {
-                require(indexedDownloads.none { it.value.coreCandidate })
-                val batchResult = runResourceFileBatch(indexedDownloads, ::downloadOnly)
+                val batchResult = runResourceFileBatch(indexedDownloads) { indexed ->
+                    kotlinx.coroutines.runBlocking { downloadOnly(indexed) }
+                }
                 if (batchResult.failures.isNotEmpty()) {
                     throw ResourceFileBatchDownloadFailedException(
                         succeededFileNames = batchResult.succeeded.map { indexed -> indexed.value.displayName },
@@ -248,7 +239,7 @@ internal class AndroidResourceFileRepository(
                     )
                 }
             } else {
-                indexedDownloads.forEach { indexed -> download(indexed) }
+                indexedDownloads.forEach { indexed -> downloadOnly(indexed) }
             }
             store.currentStatus(customResourceFiles)
         }
@@ -256,15 +247,11 @@ internal class AndroidResourceFileRepository(
             val _ = runCatching { notifier.dismiss() }
         }.onFailure { error ->
             when (error) {
-                is CancellationException -> {
-                    throw error
-                }
-
+                is CancellationException -> throw error
                 is AndroidResourceFileDownloadCancelledException -> {
                     AndroidResourceFileLogger.info("Resource file update cancelled")
                     val _ = runCatching { notifier.dismiss() }
                 }
-
                 else -> {
                     AndroidResourceFileLogger.error("Failed to update resource files", error)
                     val _ = runCatching { notifier.showFailed(error.message ?: error::class.simpleName.orEmpty()) }
@@ -272,9 +259,7 @@ internal class AndroidResourceFileRepository(
             }
         }
         return result.getOrElse { error ->
-            if (error is CancellationException) {
-                throw error
-            }
+            if (error is CancellationException) throw error
             if (error is AndroidResourceFileDownloadCancelledException) {
                 throw AndroidResourceFileDownloadCancelledException(
                     appContext.getString(R.string.resource_file_download_notification_cancelled),
@@ -315,13 +300,16 @@ internal class AndroidResourceFileRepository(
     private fun ResourceFileKind.toDownloadTargetOrNull(source: ResourceFileUpdateSource): ResourceFileDownloadTarget? {
         val updateUrl = source.urlFor(this)?.trim().orEmpty()
         if (updateUrl.isBlank()) return null
-        val coreCandidate = this == ResourceFileKind.SingBoxCore
+        val targetFile = store.file(this)
         return ResourceFileDownloadTarget(
             displayName = displayName,
             url = updateUrl,
-            targetFile = if (coreCandidate) store.createSingBoxCoreDownloadCandidate() else store.file(this),
-            applyPermissions = { if (!coreCandidate) store.applyPermissions(this) },
-            coreCandidate = coreCandidate,
+            targetFile = targetFile,
+            afterSaved = {
+                if (isGeodataKind() && targetFile.isFile && targetFile.length() > 0L) {
+                    syncGeodataFileToHurgeDataDir(fileName, targetFile)
+                }
+            },
         )
     }
 
@@ -350,19 +338,6 @@ internal class AndroidResourceFileRepository(
         resourceTextEditorSnapshot(store.readCustomTextOrNull(customFile), customFile.name)
     }
 
-    suspend fun readCustomRuleSetPreview(customFile: CustomResourceFileState): String = withContext(Dispatchers.IO) {
-        require(customFile.name.singBoxRuleSetFormatOrNull() == SingBoxRuleSetFileFormat.Binary)
-        val coreFile = store.file(ResourceFileKind.SingBoxCore)
-        if (!coreFile.isFile) {
-            publishBundledCoreIfPossible()
-        }
-        readSingBoxBinaryRuleSet(
-            coreFile = coreFile,
-            sourceFile = store.file(customFile),
-            cacheDirectory = appContext.cacheDir,
-        )
-    }
-
     suspend fun saveCustomText(
         customFile: CustomResourceFileState,
         content: String,
@@ -383,11 +358,10 @@ internal class AndroidResourceFileRepository(
         uri: Uri,
         customResourceFiles: List<CustomResourceFileState> = emptyList(),
     ): ResourceFilesStatus = withContext(Dispatchers.IO) {
-        if (kind == ResourceFileKind.SingBoxCore) {
-            installOrPublishCoreCandidate { store.stageSingBoxCoreCandidate(uri) }
-            store.markSingBoxCoreCustom(true)
-        } else {
-            store.replace(kind, uri)
+        store.replace(kind, uri)
+        if (kind.isGeodataKind()) {
+            syncGeodataFileToHurgeDataDir(kind.fileName, store.file(kind))
+            triggerHonkGeodataRefreshIfRunning()
         }
         store.currentStatus(customResourceFiles)
     }
@@ -396,83 +370,57 @@ internal class AndroidResourceFileRepository(
         kind: ResourceFileKind,
         customResourceFiles: List<CustomResourceFileState> = emptyList(),
     ): ResourceFilesStatus = withContext(Dispatchers.IO) {
-        if (kind == ResourceFileKind.SingBoxCore) {
-            installOrPublishCoreCandidate {
-                store.stageBundledSingBoxCoreCandidate()
-            }
-            store.markSingBoxCoreCustom(false)
-        } else {
-            store.restoreBundled(kind)
+        store.restoreBundled(kind)
+        if (kind.isGeodataKind()) {
+            syncGeodataFileToHurgeDataDir(kind.fileName, store.file(kind))
+            triggerHonkGeodataRefreshIfRunning()
         }
         store.currentStatus(customResourceFiles)
     }
 
-    private suspend fun publishBundledCoreIfPossible() {
-        executeCoreCandidateInstall(store::stageBundledSingBoxCoreCandidate) {
-            AndroidResourceFileLogger.info(
-                "Bundled sing-box core replacement deferred because the existing core is ROOT-owned",
-            )
-        }
-    }
-
-    private suspend fun installOrPublishCoreCandidate(
-        candidateFactory: () -> File,
-    ) {
-        executeCoreCandidateInstall(candidateFactory) {
-            error(appContext.getString(R.string.settings_root_required))
-        }
-    }
-
-    private suspend fun executeCoreCandidateInstall(
-        candidateFactory: () -> File,
-        deferRootOwned: suspend () -> Unit,
-    ) {
-        val target = store.file(ResourceFileKind.SingBoxCore)
-        sharedCoreReplacementCoordinator.execute(
-            targetOwnerUid = target::coreBinaryOwnerUidOrNull,
-            rootModeActive = { currentAppState().runMode.isRootRunMode() },
-            candidateFactory = candidateFactory,
-            installInitial = { candidate -> installInitialCoreCandidate(candidate) },
-            replaceAppOwned = { candidate -> replaceAppOwnedCoreCandidate(candidate) },
-            replaceWithRoot = { candidate -> replaceCoreCandidateWithRoot(candidate) },
-            deferRootOwned = deferRootOwned,
-        )
-    }
-
-    private fun installInitialCoreCandidate(candidate: File) {
-        try {
-            val installed = store.installInitialSingBoxCoreCandidate(candidate)
-            require(installed || store.file(ResourceFileKind.SingBoxCore).isFile) {
-                "Failed to install the initial sing-box core"
+    private suspend fun syncAllGeodataToHurgeDataDir() {
+        for (kind in listOf(ResourceFileKind.GeositeDat, ResourceFileKind.GeoipDat)) {
+            val file = store.file(kind)
+            if (file.isFile && file.length() > 0L) {
+                syncGeodataFileToHurgeDataDir(kind.fileName, file)
             }
-        } finally {
-            candidate.delete()
         }
     }
 
-    private fun replaceAppOwnedCoreCandidate(candidate: File) {
-        try {
-            store.replaceSingBoxCoreCandidate(candidate)
-        } finally {
-            candidate.delete()
+    private suspend fun syncGeodataFileToHurgeDataDir(fileName: String, sourceFile: File) {
+        if (!sourceFile.isFile || !rootShell.hasRootAccess()) return
+        val destPath = "${AtpdRuntimePaths.DATA_DIR}/$fileName"
+        val tmpPath = "$destPath.tmp"
+        val script = buildString {
+            appendLine("(")
+            appendLine("set -eu")
+            appendLine("mkdir -p ${AtpdRuntimePaths.DATA_DIR.shellQuote()}")
+            appendLine("chmod 0755 ${AtpdRuntimePaths.DATA_DIR.shellQuote()}")
+            appendLine("cp -f ${sourceFile.absolutePath.shellQuote()} ${tmpPath.shellQuote()}")
+            appendLine("chmod 0644 ${tmpPath.shellQuote()}")
+            appendLine("mv -f ${tmpPath.shellQuote()} ${destPath.shellQuote()}")
+            appendLine(")")
+        }.trimEnd()
+        runCatching {
+            rootShell.exec(script, ShellExecOptions(logFailure = false))
+        }.onFailure { error ->
+            AndroidResourceFileLogger.warn("Failed to sync $fileName to ${AtpdRuntimePaths.DATA_DIR}", error)
         }
     }
 
-    private suspend fun replaceCoreCandidateWithRoot(candidate: File) {
-        try {
-            val target = store.file(ResourceFileKind.SingBoxCore)
-            val removal = rootShell.exec(
-                RootCoreRemovalCommand.build(target.absolutePath),
-                ShellExecOptions(logFailure = false),
-            )
-            if (removal.errno != 0) {
-                error(removal.stderr.ifBlank { "Failed to remove the existing sing-box core" })
-            }
-            store.replaceSingBoxCoreCandidate(candidate)
-        } finally {
-            candidate.delete()
+    private suspend fun triggerHonkGeodataRefreshIfRunning() {
+        if (!currentAppState().proxyRunning) return
+        val client = honkRuntime()?.currentClient() ?: return
+        runCatching {
+            client.updateGeodata()
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+            AndroidResourceFileLogger.warn("Failed to notify honk geodata update", error)
         }
     }
+
+    private fun ResourceFileKind.isGeodataKind(): Boolean =
+        this == ResourceFileKind.GeositeDat || this == ResourceFileKind.GeoipDat
 
     private fun publishCustomCandidate(
         customFile: CustomResourceFileState,
@@ -514,10 +462,9 @@ internal class AndroidResourceFileRepository(
                     requireValidHostsResource(stagedFile.readText())
                 }
                 try {
-                    validateSingBoxRuntimeConfiguration(
+                    validateHurgeConfiguration(
                         context = appContext,
                         state = validationState,
-                        customResourceFileOverrides = mapOf(customFile.id to stagedFile),
                     )
                 } catch (error: Throwable) {
                     if (!customFile.name.isSingBoxJsonRuleSet()) throw error
@@ -552,8 +499,7 @@ private data class ResourceFileDownloadTarget(
     val displayName: String,
     val url: String,
     val targetFile: File,
-    val applyPermissions: () -> Unit = {},
-    val coreCandidate: Boolean = false,
+    val afterSaved: (suspend () -> Unit)? = null,
     val candidateFactory: (() -> File)? = null,
     val publishCandidate: ((File) -> Unit)? = null,
 )

@@ -11,7 +11,6 @@ import app.CustomResourceFileStatus
 import app.ResourceFileKind
 import app.ResourceFileStatus
 import app.ResourceFilesStatus
-import app.modes.isRootRunMode
 import features.resources.ResourceFileSourceDefault
 import features.resources.bundledRuleSetOrNull
 import features.resources.hasSingBoxRuleSetExtension
@@ -19,13 +18,10 @@ import features.resources.isHostsResource
 import features.resources.isSupportedCustomResourceName
 import features.resources.isSupportedResourceName
 import features.resources.singBoxRuleSetFormatOrNull
-import system.getPackageInfoCompat
-import org.tukaani.xz.XZInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.util.zip.GZIPInputStream
-import java.util.zip.ZipInputStream
+import system.getPackageInfoCompat
 import features.resources.runtime.writeResourceAtomically as writeAtomically
 
 internal class AndroidResourceFileStore(
@@ -52,10 +48,7 @@ internal class AndroidResourceFileStore(
         )
     }
 
-    fun file(kind: ResourceFileKind): File {
-        return if (kind == ResourceFileKind.SingBoxCore) File(dataDir, kind.fileName)
-        else assetDirectory.file(kind.fileName)
-    }
+    fun file(kind: ResourceFileKind): File = assetDirectory.file(kind.fileName)
 
     fun file(customFile: CustomResourceFileState): File {
         require(isSupportedCustomResourceName(customFile.name)) { "Unsupported resource: ${customFile.name}" }
@@ -67,7 +60,7 @@ internal class AndroidResourceFileStore(
 
     fun migrateRegistered(customResourceFiles: List<CustomResourceFileState>) {
         assetDirectory.migrateRegistered(
-            ResourceFileKind.entries.filterNot { it == ResourceFileKind.SingBoxCore }.map { it.fileName } +
+            ResourceFileKind.entries.map { it.fileName } +
                 customResourceFiles.map { it.name },
             marker = File(appContext.noBackupFilesDir, "resource-assets-migration-v1"),
         )
@@ -108,7 +101,6 @@ internal class AndroidResourceFileStore(
     fun restoreBundledDefaults(resourceFileSource: Int = ResourceFileSourceDefault) {
         val bundledUpdatedAtMillis = appContext.packageUpdatedAtMillis()
         ResourceFileKind.entries.forEach { kind ->
-            if (kind == ResourceFileKind.SingBoxCore) return@forEach
             val target = file(kind)
             if (!target.needsBundledRestore(kind, resourceFileSource, bundledUpdatedAtMillis)) return@forEach
             if (!hasBundledFile(kind)) return@forEach
@@ -124,160 +116,43 @@ internal class AndroidResourceFileStore(
 
     fun restoreBundledCustomRuleSets(customResourceFiles: List<CustomResourceFileState>) {
         val installedAtMillis = appContext.packageUpdatedAtMillis()
-        check(installedAtMillis > 0L) { "Cannot determine the installed resource bundle version" }
+        if (installedAtMillis <= 0L) return
         val preferences = appContext.getSharedPreferences("bundled_rule_sets", Context.MODE_PRIVATE)
         if (preferences.getLong("installed_at", 0L) == installedAtMillis) return
-        // This is an install/upgrade action, not a missing-file repair. Absent custom records
-        // (including user deletions) and resources with a different URL are left alone.
         customResourceFiles.forEach { customFile ->
             val bundled = customFile.bundledRuleSetOrNull() ?: return@forEach
             dataDir.mkdirs()
-            appContext.assets.open("sing-box/${bundled.fileName}").use { input ->
-                writeAtomically(file(customFile)) { output -> input.copyTo(output) }
+            runCatching {
+                appContext.assets.open("sing-box/${bundled.fileName}").use { input ->
+                    writeAtomically(file(customFile)) { output -> input.copyTo(output) }
+                }
             }
         }
-        // Do not consume the install marker on a failed write: the next launch can retry.
         @Suppress("UseKtx")
-        val saved = preferences.edit().putLong("installed_at", installedAtMillis).commit()
-        check(saved) { "Failed to persist bundled rule set installation" }
+        preferences.edit().putLong("installed_at", installedAtMillis).commit()
     }
 
     private fun hasBundledFile(kind: ResourceFileKind): Boolean {
-        val assetPath = if (kind == ResourceFileKind.SingBoxCore) {
-            BundledSingBoxCoreAssetPath
-        } else {
-            kind.bundledAssetPath()
-        }
         return runCatching {
-            appContext.assets.open(assetPath).use { input -> input.read() >= 0 }
+            appContext.assets.open(kind.bundledAssetPath()).use { input -> input.read() >= 0 }
         }.getOrDefault(false)
     }
 
-    private fun ResourceFileKind.bundledAssetPath(): String {
-        return "sing-box/$fileName"
-    }
+    private fun ResourceFileKind.bundledAssetPath(): String = "sing-box/$fileName"
 
     fun restoreBundled(kind: ResourceFileKind) {
-        require(kind != ResourceFileKind.SingBoxCore) { "sing-box core must be restored through the locked publisher" }
-        restoreBundledResourceFile(kind)
-    }
-
-    private fun restoreBundledResourceFile(kind: ResourceFileKind) {
+        if (!hasBundledFile(kind)) return
         dataDir.mkdirs()
         appContext.assets.open(kind.bundledAssetPath()).use { input ->
             writeAtomically(file(kind)) { output -> input.copyTo(output) }
         }
-        kind.applyPermissions(file(kind))
     }
-
-    fun stageBundledSingBoxCoreCandidate(): File {
-        val candidate = createSingBoxCoreCandidateFile("sing-box-core-")
-        try {
-            appContext.assets.open(BundledSingBoxCoreAssetPath).use { assetStream ->
-                XZInputStream(assetStream.buffered()).use { xzStream ->
-                    candidate.outputStream().use { output ->
-                        xzStream.copyTo(output)
-                        output.flush()
-                        output.fd.sync()
-                    }
-                }
-            }
-            if (candidate.length() <= 0L) {
-                error("Decompressed bundled sing-box core is empty")
-            }
-            return candidate
-        } catch (error: Throwable) {
-            candidate.delete()
-            throw error
-        }
-    }
-
-    fun shouldPublishBundledSingBoxCore(resourceFileSource: Int): Boolean {
-        val core = file(ResourceFileKind.SingBoxCore)
-        if (!hasBundledFile(ResourceFileKind.SingBoxCore)) return false
-        // A user-supplied core survives app updates; only a missing or empty one is repaired from the bundle.
-        if (isCustomSingBoxCore() && core.isFile && core.length() > 0L) return false
-        return core.length() <= 0L || core.needsBundledRestore(
-            ResourceFileKind.SingBoxCore,
-            resourceFileSource,
-            appContext.packageUpdatedAtMillis(),
-        )
-    }
-
-    fun isCustomSingBoxCore(): Boolean =
-        coreProvenancePreferences().getBoolean(CoreProvenanceCustomKey, false)
-
-    fun hasCustomSingBoxCore(): Boolean = isCustomSingBoxCore()
-
-    fun markSingBoxCoreCustom(custom: Boolean) {
-        @Suppress("UseKtx")
-        coreProvenancePreferences().edit().putBoolean(CoreProvenanceCustomKey, custom).commit()
-    }
-
-    private fun coreProvenancePreferences() =
-        appContext.getSharedPreferences(CoreProvenancePreferencesName, Context.MODE_PRIVATE)
 
     fun replace(kind: ResourceFileKind, uri: Uri) {
-        require(kind != ResourceFileKind.SingBoxCore) { "sing-box core must be replaced through the locked publisher" }
+        dataDir.mkdirs()
         appContext.contentResolver.openInputStream(uri)?.use { input ->
             writeAtomically(file(kind)) { output -> input.copyTo(output) }
         } ?: throw FileNotFoundException(uri.toString())
-    }
-
-    fun stageSingBoxCoreCandidate(uri: Uri): File {
-        val uploaded = appContext.contentResolver.openInputStream(uri)?.use(::writeSingBoxCoreCandidate)
-            ?: throw FileNotFoundException(uri.toString())
-        return normalizeSingBoxCoreCandidate(uploaded)
-    }
-
-    fun createSingBoxCoreDownloadCandidate(): File = createSingBoxCoreCandidateFile("sing-box-download-")
-
-    fun normalizeSingBoxCoreCandidate(uploaded: File): File {
-        val extracted = createSingBoxCoreCandidateFile("sing-box-extracted-")
-        try {
-            val found = uploaded.extractZipEntry("sing-box", extracted) ||
-                uploaded.extractGzip(extracted) ||
-                uploaded.extractXz(extracted)
-            return if (found) {
-                uploaded.delete()
-                extracted
-            } else {
-                extracted.delete()
-                uploaded
-            }
-        } catch (error: Throwable) {
-            extracted.delete()
-            uploaded.delete()
-            throw error
-        }
-    }
-
-    fun installInitialSingBoxCoreCandidate(candidate: File): Boolean {
-        return publishCoreBinaryCandidate(candidate, file(ResourceFileKind.SingBoxCore), replaceExisting = false)
-    }
-
-    fun replaceSingBoxCoreCandidate(candidate: File) {
-        publishCoreBinaryCandidate(candidate, file(ResourceFileKind.SingBoxCore), replaceExisting = true)
-    }
-
-    private fun writeSingBoxCoreCandidate(input: java.io.InputStream): File {
-        val candidate = createSingBoxCoreCandidateFile("sing-box-core-")
-        try {
-            candidate.outputStream().use { output ->
-                input.copyTo(output)
-                output.flush()
-                output.fd.sync()
-            }
-            return candidate
-        } catch (error: Throwable) {
-            candidate.delete()
-            throw error
-        }
-    }
-
-    private fun createSingBoxCoreCandidateFile(prefix: String): File {
-        require(appContext.cacheDir.exists() || appContext.cacheDir.mkdirs())
-        return File.createTempFile(prefix, ".candidate", appContext.cacheDir)
     }
 
     fun replaceCustom(customFile: CustomResourceFileState, uri: Uri) {
@@ -337,32 +212,10 @@ internal class AndroidResourceFileStore(
         }
     }
 
-    fun applyPermissions(kind: ResourceFileKind) {
-        kind.applyPermissions(file(kind))
-    }
-
     fun deleteCustom(customFile: CustomResourceFileState) {
         val target = file(customFile)
         if (ResourceFileKind.entries.any { kind -> kind.fileName == target.name }) return
         deleteResourceFile(target)
-    }
-
-    fun preparePaths(): SingBoxResourceFilePaths {
-        dataDir.mkdirs()
-        assetsDir.mkdirs()
-        return currentPaths()
-    }
-
-    fun currentPaths(): SingBoxResourceFilePaths {
-        return SingBoxResourceFilePaths(
-            dataDir = dataDir.absolutePath,
-            assetsDir = assetsDir.absolutePath,
-            asteriskdPath = File(appContext.applicationInfo.nativeLibraryDir, AsteriskdLibraryName).absolutePath,
-            bpfMatcherPath = File(appContext.applicationInfo.nativeLibraryDir, BpfMatcherLibraryName).absolutePath,
-            singBoxCorePath = file(ResourceFileKind.SingBoxCore).absolutePath,
-            directCidrIpv4Path = file(ResourceFileKind.DirectCidrIpv4).absolutePath,
-            directCidrIpv6Path = file(ResourceFileKind.DirectCidrIpv6).absolutePath,
-        )
     }
 }
 
@@ -396,29 +249,19 @@ private fun File.needsBundledRestore(
 }
 
 internal fun shouldRestoreBundledResourceFile(
-    kind: ResourceFileKind,
+    @Suppress("UNUSED_PARAMETER") kind: ResourceFileKind,
     resourceFileSource: Int,
     targetExists: Boolean,
     targetLength: Long,
     targetLastModifiedMillis: Long,
     bundledUpdatedAtMillis: Long,
 ): Boolean {
-    if (!targetExists || (kind != ResourceFileKind.SingBoxCore && targetLength <= 0)) return true
-    if (kind != ResourceFileKind.SingBoxCore && resourceFileSource != ResourceFileSourceDefault) {
+    if (!targetExists || targetLength <= 0L) return true
+    if (resourceFileSource != ResourceFileSourceDefault) {
         return false
     }
     return bundledUpdatedAtMillis > 0 && targetLastModifiedMillis < bundledUpdatedAtMillis
 }
-
-internal data class SingBoxResourceFilePaths(
-    val dataDir: String,
-    val assetsDir: String,
-    val asteriskdPath: String,
-    val bpfMatcherPath: String,
-    val singBoxCorePath: String,
-    val directCidrIpv4Path: String,
-    val directCidrIpv6Path: String,
-)
 
 internal fun Context.synchronizeResourceAssets(state: AppState): AppState {
     val store = AndroidResourceFileStore(this)
@@ -431,24 +274,7 @@ internal fun AppState.withScannedResourceFiles(files: List<CustomResourceFileSta
     nextCustomResourceFileId = maxOf(nextCustomResourceFileId, (files.maxOfOrNull { it.id } ?: 0) + 1),
 )
 
-internal fun Context.singBoxResourceFilesDir(): File {
-    return File(filesDir, SingBoxHomeDirName)
-}
-
-internal fun Context.prepareSingBoxResourceFilePaths(): SingBoxResourceFilePaths {
-    return AndroidResourceFileStore(this).preparePaths()
-}
-
-internal fun Context.singBoxResourceFilePaths(): SingBoxResourceFilePaths {
-    return AndroidResourceFileStore(this).currentPaths()
-}
-
-/**
- * A ROOT run with a user-supplied core skips checks made by the bundled core, which may reject
- * fields that only the custom core understands. That core reports its own errors when it starts.
- */
-internal fun Context.skipsBundledCoreConfigCheck(runMode: Int): Boolean =
-    runMode.isRootRunMode() && AndroidResourceFileStore(this).isCustomSingBoxCore()
+internal fun Context.singBoxResourceFilesDir(): File = File(filesDir, HurgeResourceHomeDirName)
 
 internal fun Context.singBoxRuleSetFiles(
     customResourceFiles: List<CustomResourceFileState>,
@@ -465,21 +291,14 @@ private fun Context.packageUpdatedAtMillis(): Long {
     }.getOrDefault(0L)
 }
 
-private const val AsteriskdLibraryName = "libasteriskd.so"
-private const val BpfMatcherLibraryName = "libbpf-matcher.so"
-private const val BundledSingBoxCoreAssetPath = "sing-box/sing-box.xz"
-private const val CoreProvenancePreferencesName = "sing_box_core"
-private const val CoreProvenanceCustomKey = "custom"
-private const val SingBoxHomeDirName = "sing-box"
+private const val HurgeResourceHomeDirName = "sing-box"
 
 internal fun resourceFileExists(
-    kind: ResourceFileKind?,
+    @Suppress("UNUSED_PARAMETER") kind: ResourceFileKind?,
     targetExists: Boolean,
     targetLength: Long,
     allowEmpty: Boolean = false,
-): Boolean {
-    return targetExists && (allowEmpty || kind == ResourceFileKind.SingBoxCore || targetLength > 0)
-}
+): Boolean = targetExists && (allowEmpty || targetLength > 0L)
 
 private fun File.toStatus(kind: ResourceFileKind? = null): ResourceFileStatus {
     val targetExists = exists()
@@ -489,59 +308,6 @@ private fun File.toStatus(kind: ResourceFileKind? = null): ResourceFileStatus {
         sizeBytes = targetLength,
         updatedAtMillis = takeIf { targetExists }?.lastModified() ?: 0,
     )
-}
-
-private fun File.extractZipEntry(entryName: String, target: File): Boolean {
-    return runCatching {
-        ZipInputStream(inputStream()).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (!entry.isDirectory && entry.name.substringAfterLast('/') == entryName) {
-                    target.outputStream().use { output ->
-                        zip.copyTo(output)
-                        output.flush()
-                        output.fd.sync()
-                    }
-                    return@runCatching true
-                }
-                zip.closeEntry()
-                entry = zip.nextEntry
-            }
-            false
-        }
-    }.onFailure { error ->
-        AndroidResourceFileLogger.warn("Failed to extract $entryName from $absolutePath", error)
-    }.getOrDefault(false)
-}
-
-private fun File.extractGzip(target: File): Boolean {
-    return runCatching {
-        GZIPInputStream(inputStream()).use { input ->
-            target.outputStream().use { output ->
-                input.copyTo(output)
-                output.flush()
-                output.fd.sync()
-            }
-        }
-        true
-    }.onFailure { error ->
-        AndroidResourceFileLogger.warn("Failed to extract gzip $absolutePath", error)
-    }.getOrDefault(false)
-}
-
-private fun File.extractXz(target: File): Boolean {
-    return runCatching {
-        XZInputStream(inputStream().buffered()).use { input ->
-            target.outputStream().use { output ->
-                input.copyTo(output)
-                output.flush()
-                output.fd.sync()
-            }
-        }
-        true
-    }.onFailure { error ->
-        AndroidResourceFileLogger.warn("Failed to extract xz ${absolutePath}", error)
-    }.getOrDefault(false)
 }
 
 private fun replaceFile(source: File, target: File) {
@@ -557,11 +323,5 @@ private fun replaceFile(source: File, target: File) {
             writeAtomically(target) { output -> input.copyTo(output) }
         }
         source.delete()
-    }
-}
-
-private fun ResourceFileKind.applyPermissions(file: File) {
-    if (this == ResourceFileKind.SingBoxCore) {
-        file.setExecutable(true, false)
     }
 }

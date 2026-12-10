@@ -27,7 +27,7 @@ internal sealed interface SettingsBackupRestoreResult {
 }
 
 internal class SettingsBackupRestoreExecutor(
-    private val stopProxy: suspend (runMode: Int) -> SettingsBackupCleanupResult,
+    private val stopProxy: suspend () -> SettingsBackupCleanupResult,
     private val uninstallRootBootScript:
         suspend (finalizeRestore: suspend () -> Unit) -> SettingsBackupCleanupResult,
     private val replaceState: suspend (AppState) -> Unit,
@@ -36,7 +36,7 @@ internal class SettingsBackupRestoreExecutor(
         currentState: AppState,
         restoredState: AppState,
     ): SettingsBackupRestoreResult {
-        when (val stopResult = safelyCleanUp { stopProxy(currentState.runMode) }) {
+        when (val stopResult = safelyCleanUp { stopProxy() }) {
             SettingsBackupCleanupResult.Success -> Unit
             SettingsBackupCleanupResult.Unavailable -> {
                 return SettingsBackupRestoreResult.ProxyStopFailed(

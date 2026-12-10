@@ -3,14 +3,11 @@
 
 package features.monitoring.resource
 
-import android.content.Context
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import app.AppState
-import app.modes.isRootRunMode
-import engine.root.runtime.RootSupervisorController
-import engine.root.runtime.runningCorePid
+import engine.honk.runtime.HonkRuntimeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import system.AndroidRootShellGateway
@@ -19,7 +16,6 @@ import utils.shellQuote
 
 internal enum class ProcessStatsSourceKind {
     CoreProcess,
-    VpnProcess,
 }
 
 internal data class ProcessStatsReading(
@@ -30,20 +26,13 @@ internal data class ProcessStatsReading(
 )
 
 internal class AndroidProcessStatsSource(
-    context: Context,
     private val rootAccess: AndroidRootShellGateway,
+    private val honkRuntime: HonkRuntimeRepository,
 ) {
-    private val rootSupervisor = RootSupervisorController(context, rootAccess)
-
     suspend fun read(appState: AppState): ProcessStatsReading? = withContext(Dispatchers.IO) {
         if (!appState.proxyRunning) return@withContext null
-        if (appState.runMode.isRootRunMode()) readRootProcess() else readVpnProcess()
-    }
-
-    private suspend fun readVpnProcess(): ProcessStatsReading? = null
-
-    private suspend fun readRootProcess(): ProcessStatsReading? {
-        val pid = runCatching { rootSupervisor.runningCorePid() }.getOrNull() ?: return null
+        val status = honkRuntime.status.value
+        val pid = status.corePid?.takeIf { it > 0 } ?: return@withContext null
         val command = $$"""
             pid=$${pid.toString().shellQuote()}
             [ -r "/proc/$pid/stat" ] || exit 4
@@ -53,13 +42,14 @@ internal class AndroidProcessStatsSource(
         """.trimIndent()
         val result = runCatching {
             rootAccess.exec(command, ShellExecOptions(logFailure = false))
-        }.getOrNull() ?: return null
-        if (result.errno != 0) return null
+        }.getOrNull() ?: return@withContext null
+        if (result.errno != 0) return@withContext null
         val lines = result.stdout.lineSequence().filter(String::isNotBlank).toList()
-        if (lines.size < 2) return null
-        return buildReading(
+        if (lines.size < 2) return@withContext null
+        buildReading(
             aggregateStat = lines.first(),
             processStat = lines.drop(1).joinToString("\n"),
+            statusUptimeSec = status.uptimeSec,
             source = ProcessStatsSourceKind.CoreProcess,
         )
     }
@@ -67,6 +57,7 @@ internal class AndroidProcessStatsSource(
     private fun buildReading(
         aggregateStat: String,
         processStat: String,
+        statusUptimeSec: Long,
         source: ProcessStatsSourceKind,
     ): ProcessStatsReading? {
         val totalTicks = parseTotalCpuTicks(aggregateStat) ?: return null
@@ -83,10 +74,14 @@ internal class AndroidProcessStatsSource(
             startTimeTicks = process.startTimeTicks,
             ticksPerSecond = clockTicksPerSecond ?: 0L,
         )
+        val uptimeMillis = clockTicksPerSecond
+            ?.let { processUptimeMillis(process.startTimeTicks, it) }
+            ?: statusUptimeSec.takeIf { it > 0L }?.let { it * 1_000L }
         return ProcessStatsReading(
             snapshot = snapshot,
             source = source,
-            uptimeMillis = clockTicksPerSecond?.let { processUptimeMillis(process.startTimeTicks, it) },
+            uptimeMillis = uptimeMillis,
+            memoryBytes = honkRuntime.status.value.memoryBytes.takeIf { it > 0L },
         )
     }
 

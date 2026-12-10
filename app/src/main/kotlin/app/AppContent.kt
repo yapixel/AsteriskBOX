@@ -130,8 +130,6 @@ import features.selector.SelectorManagementPage
 import features.settings.SettingsPage
 import features.singbox.HomeHeroBackground
 import features.singbox.SingBoxDashboardPage
-import features.singbox.SingBoxOverrideScriptPage
-import features.singbox.SingBoxPluginPage
 import features.singbox.SingBoxProxyDestination
 import kotlinx.coroutines.launch
 import ui.components.AsteriskCompactNavigationBar
@@ -232,17 +230,11 @@ fun AppContent(
                 entry<Route.License> {
                     LicensePage(padding = padding)
                 }
-                entry<Route.Plugins> {
-                    SingBoxPluginPage(padding = padding)
-                }
                 entry<Route.CoreLogs> {
                     CoreLogsPage(padding = padding)
                 }
                 entry<Route.LogcatLogs> {
                     LogcatLogsPage(padding = padding)
-                }
-                entry<Route.ConfigOverrideScript> {
-                    SingBoxOverrideScriptPage(padding = padding)
                 }
                 entry<Route.ResourceManagement> {
                     ResourceManagementPage(padding = padding)
@@ -364,11 +356,6 @@ fun AppContent(
                 entries = entries,
                 onBack = { navigator.pop() },
             )
-
-            // Global error dialog — visible across every nav destination so the user sees the
-            // diagnostic immediately on the home page after a failed proxy start, regardless of
-            // which tab they are on.
-            features.proxy.ProxyErrorHost()
 
             // Global update sheet host — visible across all screens when an update is available or downloading
             features.updater.AppUpdateHost()

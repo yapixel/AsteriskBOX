@@ -4,8 +4,8 @@
 package features.outbound
 
 import androidx.annotation.StringRes
-import engine.singbox.config.SingBoxDeprecatedConfigValidator
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxDeprecatedConfigValidator
+import engine.network.SingBoxJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

@@ -5,8 +5,8 @@ package features.outbound
 
 import features.importing.importParseError
 import utils.decodePaddedBase64OrNull
-import engine.singbox.config.SingBoxJson
-import engine.singbox.config.SingBoxImportJson
+import engine.network.SingBoxJson
+import engine.network.SingBoxImportJson
 import features.importing.ImportFormat
 import features.importing.ImportIssue
 import features.importing.ImportIssueReason
@@ -122,7 +122,7 @@ internal object OutboundImportPipeline {
     suspend fun parse(
         content: String,
         jsonFormatter: SingBoxOutboundConfigFormatter =
-            LibboxSingBoxOutboundConfigFormatter,
+            JsonSingBoxOutboundConfigFormatter,
     ): OutboundImportResult {
         val outcome = parseOutcome(content, jsonFormatter)
         if (outcome.accepted.isEmpty()) {
@@ -139,7 +139,7 @@ internal object OutboundImportPipeline {
     suspend fun parseOutcome(
         content: String,
         jsonFormatter: SingBoxOutboundConfigFormatter =
-            LibboxSingBoxOutboundConfigFormatter,
+            JsonSingBoxOutboundConfigFormatter,
         providerContext: MihomoProviderImportContext = MihomoProviderImportContext(),
     ): ImportOutcome<ImportedSingBoxOutbound> {
         require(content.isNotBlank()) { "Outbound import content is empty" }

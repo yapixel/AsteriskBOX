@@ -10,9 +10,6 @@ import app.SingBoxDnsRuleTypeLogical
 import app.nextAvailableDnsRuleId
 import app.visibleManagedReference
 import app.withPrunedDnsEvaluationReferences
-import engine.singbox.config.sanitized
-import engine.singbox.config.DnsConfigurationMatchFields
-import engine.singbox.config.mapDnsConfigurationTags
 
 internal val DnsRuleMatcherGroups = listOf(
     listOf(

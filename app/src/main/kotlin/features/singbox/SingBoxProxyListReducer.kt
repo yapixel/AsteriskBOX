@@ -3,29 +3,27 @@
 
 package features.singbox
 
+import app.AppState
+import app.SingBoxSelectorTypeSelector
+import app.currentManagedTagsByIdentity
+import app.managedOutboundGroupSelectorTag
 import app.modes.SingBoxProxyLayoutAuto
 import app.modes.SingBoxProxyLayoutDouble
-import app.AppState
 import app.modes.SingBoxProxyLayoutMultiple
 import app.modes.SingBoxProxyLayoutSingle
 import app.modes.SingBoxProxySortDefault
 import app.modes.SingBoxProxySortDelay
 import app.modes.SingBoxProxySortName
-import app.currentManagedTagsByIdentity
 import app.outboundSelectionTag
 import app.resolveRuntimeManagedTag
 import app.selectableManagedOutbounds
+import app.selectorRegexMemberTags
 import app.withCanonicalManagedTagReferences
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.compileOutbounds
-import engine.singbox.runtime.SingBoxProxiesState
-import engine.singbox.runtime.SingBoxProxyGroup
-import engine.singbox.runtime.SingBoxProxyNode
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import engine.honk.config.HonkDaeQuoting
+import engine.honk.runtime.HonkGroupSummary
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
+import features.selector.selectorGroupMembersByReference
 
 internal enum class SingBoxProxyDelayStatus {
     NotTested,
@@ -67,8 +65,6 @@ internal fun resolveSingBoxProxyDelayStatus(
  */
 internal fun managedOutboundAlias(state: AppState, tag: String?): String? {
     if (tag.isNullOrBlank()) return null
-    // Direct/global carry their tag as label; callers substitute a localized
-    // name for those two, so never return the raw tag here.
     if (tag == APP_DIRECT_OUTBOUND || tag == APP_GLOBAL_SELECTOR) return null
     val outboundTag = state.outboundSelectionTag(tag)
     val choices = selectableManagedOutbounds(state)
@@ -85,14 +81,12 @@ internal fun managedOutboundAlias(state: AppState, tag: String?): String? {
 
 /**
  * Follows the global selector down through nested groups to the node that
- * actually carries traffic. The runtime names nodes by their managed tag.
+ * actually carries traffic.
  */
 internal fun activeSingBoxNodeTag(proxies: SingBoxProxiesState): String? {
     val groups = proxies.groups
     val root = groups.firstOrNull { group -> group.name == APP_GLOBAL_SELECTOR } ?: groups.firstOrNull()
     var name = root?.now?.takeIf { it.isNotBlank() } ?: return null
-    // Nesting is shallow, so a linear lookup per level beats building a map on every snapshot;
-    // the hop limit stops a selector cycle.
     repeat(groups.size) {
         val group = groups.firstOrNull { candidate -> candidate.name == name } ?: return name
         val next = group.now.takeIf { it.isNotBlank() && it != name } ?: return name
@@ -128,6 +122,7 @@ internal fun reduceSingBoxProxyNodeNames(
             val displayType = protocolType.displaySingBoxProtocolName()
             keyword.isEmpty() ||
                 node.name.contains(keyword, ignoreCase = true) ||
+                node.runtimeId.contains(keyword, ignoreCase = true) ||
                 displayNames[nodeName]?.contains(keyword, ignoreCase = true) == true ||
                 protocolType.contains(keyword, ignoreCase = true) ||
                 displayType.contains(keyword, ignoreCase = true)
@@ -210,57 +205,201 @@ internal data class SingBoxProxySelectionBehavior(
     val cardEnabled: Boolean,
 )
 
-internal fun buildOfflineSingBoxProxiesState(appState: AppState): SingBoxProxiesState {
+internal fun buildOfflineSingBoxProxiesState(appState: AppState): SingBoxProxiesState =
+    buildHurgeProxiesState(appState = appState, liveGroups = emptyList())
+
+/**
+ * Builds proxy groups and members from [appState] using `honk` compiled identifier conventions,
+ * overlaid with any live [HonkGroupSummary] selections reported by `/api/v1/groups`.
+ */
+internal fun buildHurgeProxiesState(
+    appState: AppState,
+    liveGroups: List<HonkGroupSummary> = emptyList(),
+): SingBoxProxiesState {
     val canonicalState = appState.withCanonicalManagedTagReferences()
-    val compiledOutbounds = runCatching {
-        compileOutbounds(JsonObject(emptyMap()), canonicalState)
-    }.getOrNull()
-        ?.filterIsInstance<JsonObject>()
-        ?: return SingBoxProxiesState()
-    val typeByTag = buildMap {
+    val usedGlobalNames = mutableSetOf("direct", "block")
+    val honkTagByManagedTag = LinkedHashMap<String, String>()
+    val managedTagByHonkTag = LinkedHashMap<String, String>()
+    val typeByTag = LinkedHashMap<String, String>().apply {
         put(APP_DIRECT_OUTBOUND, "direct")
-        compiledOutbounds.forEach { outbound ->
-            val tag = (outbound["tag"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-            val type = (outbound["type"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-            if (tag != null && type != null) put(tag, type)
-        }
-        canonicalState.endpoints.forEach { endpoint ->
-            if (endpoint.tag.isNotBlank() && endpoint.type.isNotBlank()) {
-                put(endpoint.tag, endpoint.type)
-            }
-        }
+        put("direct", "direct")
+        put("block", "block")
     }
-    val groups = compiledOutbounds.mapNotNull { outbound ->
-        val groupType = (outbound["type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        if (groupType != "selector" && groupType != "urltest") return@mapNotNull null
-        val groupName = (outbound["tag"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-            ?: return@mapNotNull null
-        val members = (outbound["outbounds"] as? JsonArray)
-            .orEmpty()
-            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
-        val now = if (groupType == "selector") {
-            (outbound["default"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        } else {
-            ""
+    honkTagByManagedTag[APP_DIRECT_OUTBOUND] = "direct"
+    managedTagByHonkTag["direct"] = APP_DIRECT_OUTBOUND
+
+    val enabledGroupIds = canonicalState.outboundGroups.filter { it.enabled }.map { it.id }.toSet()
+    val sortedOutbounds = canonicalState.outbounds
+        .filter { it.groupId in enabledGroupIds }
+        .sortedWith(compareBy({ it.groupId }, { it.id }))
+    val enabledOutboundTags = mutableListOf<String>()
+
+    for (outbound in sortedOutbounds) {
+        val baseTag = HonkDaeQuoting.sanitizeNodeTag(outbound.remarks, fallback = "node_${outbound.id}")
+        val honkTag = allocateUniqueGroupOrNodeName(baseTag, usedGlobalNames)
+        honkTagByManagedTag[outbound.tag] = honkTag
+        managedTagByHonkTag[honkTag] = outbound.tag
+        typeByTag[outbound.tag] = outbound.type
+        enabledOutboundTags += outbound.tag
+    }
+
+    for (endpoint in canonicalState.endpoints) {
+        val baseName = HonkDaeQuoting.sanitizeTailscaleName(endpoint.remarks, fallback = "ts-${endpoint.id}")
+        val honkName = allocateUniqueGroupOrNodeName(baseName, usedGlobalNames)
+        honkTagByManagedTag[endpoint.tag] = honkName
+        managedTagByHonkTag[honkName] = endpoint.tag
+        typeByTag[endpoint.tag] = endpoint.type
+    }
+
+    val liveByName = liveGroups.associateBy { it.name }
+    val liveById = liveGroups.associateBy { it.id }
+
+    fun findLiveGroup(honkName: String, displayName: String? = null): HonkGroupSummary? =
+        liveById[honkName]
+            ?: liveByName[honkName]
+            ?: displayName?.let { liveByName[it] }
+
+    val selectorHonkNames = canonicalState.selectors.associate { selector ->
+        val baseName = HonkDaeQuoting.sanitizeGroupName(selector.remarks, fallback = "group_${selector.id}")
+        val honkName = allocateUniqueGroupOrNodeName(baseName, usedGlobalNames)
+        honkTagByManagedTag[selector.tag] = honkName
+        managedTagByHonkTag[honkName] = selector.tag
+        typeByTag[selector.tag] = selector.type
+        selector.id to honkName
+    }
+
+    val groupMembersByRef = canonicalState.selectorGroupMembersByReference()
+    val groups = mutableListOf<SingBoxProxyGroup>()
+    val matchedLiveIds = mutableSetOf<String>()
+
+    canonicalState.outboundGroups
+        .filter { it.enabled }
+        .forEach { outboundGroup ->
+            val groupRef = managedOutboundGroupSelectorTag(outboundGroup.id, outboundGroup.name)
+            val members = groupMembersByRef[groupRef].orEmpty()
+            if (members.isEmpty()) return@forEach
+            val baseName = HonkDaeQuoting.sanitizeGroupName(outboundGroup.name, fallback = "sub_${outboundGroup.id}")
+            val honkName = allocateUniqueGroupOrNodeName(baseName, usedGlobalNames)
+            honkTagByManagedTag[groupRef] = honkName
+            managedTagByHonkTag[honkName] = groupRef
+            typeByTag[groupRef] = SingBoxSelectorTypeSelector
+            val live = findLiveGroup(honkName, outboundGroup.name)
+            if (live != null) matchedLiveIds += live.id
+            val isReferencedInDae = outboundGroup.exposeSelector ||
+                canonicalState.selectors.any { groupRef in it.outbounds } ||
+                canonicalState.routeRules.any { it.payloadMatches(groupRef) } ||
+                live != null
+            if (!isReferencedInDae) return@forEach
+            val liveSelection = live?.selection?.tcpMemberId
+                ?.let { memberId -> managedTagByHonkTag[memberId] ?: memberId }
+            val resolvedNow = liveSelection
+                ?: canonicalState.selectorSelections[groupRef]?.takeIf { it in members }
+                ?: members.firstOrNull().orEmpty()
+            groups += SingBoxProxyGroup(
+                name = groupRef,
+                id = live?.id ?: honkName,
+                type = live?.policy?.kind ?: SingBoxSelectorTypeSelector,
+                displayName = outboundGroup.name,
+                now = resolvedNow,
+                all = members,
+                icon = live?.icon.orEmpty(),
+            )
         }
-        SingBoxProxyGroup(
-            name = groupName,
-            type = groupType,
-            now = now,
-            all = members,
+
+    canonicalState.selectors.forEach { selector ->
+        val honkName = selectorHonkNames.getValue(selector.id)
+        val rawMembers = if (selector.nodeNameRegex.isNotBlank()) {
+            canonicalState.selectorRegexMemberTags(selector)
+        } else {
+            selector.outbounds
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+        }
+        val live = findLiveGroup(honkName, selector.remarks)
+        if (live != null) matchedLiveIds += live.id
+        val liveSelection = live?.selection?.tcpMemberId
+            ?.let { memberId -> managedTagByHonkTag[memberId] ?: memberId }
+        val persisted = canonicalState.selectorSelections[selector.tag]?.takeIf { it in rawMembers }
+        val defaultSelection = selector.default.takeIf { it in rawMembers } ?: rawMembers.firstOrNull().orEmpty()
+        val resolvedNow = liveSelection ?: persisted ?: defaultSelection
+        groups += SingBoxProxyGroup(
+            name = selector.tag,
+            id = live?.id ?: honkName,
+            type = live?.policy?.kind ?: selector.type,
+            displayName = selector.remarks.ifBlank { honkName },
+            now = resolvedNow,
+            all = rawMembers,
+            icon = live?.icon.orEmpty(),
+            testUrl = selector.url,
         )
     }
-    val nodes = groups
-        .asSequence()
-        .flatMap { group -> group.all.asSequence() }
+
+    if (canonicalState.selectors.isEmpty() && enabledOutboundTags.isNotEmpty()) {
+        val proxyName = allocateUniqueGroupOrNodeName("proxy", usedGlobalNames)
+        val live = findLiveGroup(proxyName, "proxy")
+        if (live != null) matchedLiveIds += live.id
+        val liveSelection = live?.selection?.tcpMemberId
+            ?.let { memberId -> managedTagByHonkTag[memberId] ?: memberId }
+        val persisted = canonicalState.selectorSelections[APP_GLOBAL_SELECTOR]
+            ?.takeIf { it in enabledOutboundTags }
+        val resolvedNow = liveSelection ?: persisted ?: enabledOutboundTags.firstOrNull().orEmpty()
+        groups += SingBoxProxyGroup(
+            name = APP_GLOBAL_SELECTOR,
+            id = live?.id ?: proxyName,
+            type = live?.policy?.kind ?: SingBoxSelectorTypeSelector,
+            now = resolvedNow,
+            all = enabledOutboundTags,
+            icon = live?.icon.orEmpty(),
+        )
+    }
+
+    for (live in liveGroups) {
+        if (live.id in matchedLiveIds) continue
+        val resolvedNow = live.selection?.tcpMemberId
+            ?.let { memberId -> managedTagByHonkTag[memberId] ?: memberId }
+            .orEmpty()
+        val members = listOfNotNull(resolvedNow.takeIf(String::isNotBlank))
+        groups += SingBoxProxyGroup(
+            name = live.name,
+            id = live.id,
+            type = live.policy.kind,
+            displayName = live.name,
+            now = resolvedNow,
+            all = members,
+            icon = live.icon.orEmpty(),
+        )
+    }
+
+    val nodes = (groups.asSequence().flatMap { it.all.asSequence() } + enabledOutboundTags.asSequence())
         .distinct()
-        .map { tag -> SingBoxProxyNode(name = tag, type = typeByTag[tag] ?: "Proxy") }
+        .map { tag ->
+            SingBoxProxyNode(
+                name = tag,
+                type = typeByTag[tag] ?: "Proxy",
+                runtimeId = honkTagByManagedTag[tag] ?: tag,
+            )
+        }
         .toList()
     return SingBoxProxiesState(
         groups = groups,
         nodes = nodes,
         nodeByName = nodes.associateBy(SingBoxProxyNode::name),
+        updatedAtMillis = if (liveGroups.isNotEmpty()) System.currentTimeMillis() else 0L,
     )
+}
+
+private fun app.SingBoxRouteRuleState.payloadMatches(targetTag: String): Boolean =
+    outbound == targetTag || logicalRules.any { it.payloadMatches(targetTag) }
+
+private fun allocateUniqueGroupOrNodeName(base: String, used: MutableSet<String>): String {
+    if (used.add(base)) return base
+    var suffix = 2
+    while (true) {
+        val candidate = "${base}_$suffix"
+        if (used.add(candidate)) return candidate
+        suffix++
+    }
 }
 
 internal fun resolveSingBoxProxySelectionBehavior(
@@ -277,7 +416,7 @@ internal fun resolveSingBoxProxySelectionBehavior(
             canSelect = true,
             cardEnabled = runtimeAvailable,
         )
-        "urltest" -> SingBoxProxySelectionBehavior(
+        "urltest", "min", "minmovingavg", "minavg10", "random", "fixed" -> SingBoxProxySelectionBehavior(
             canSelect = false,
             cardEnabled = true,
         )
@@ -318,8 +457,6 @@ private fun List<String>.sortSingBoxProxyNodeNames(
         SingBoxProxySortDelay -> sortedWith(
             compareBy<String> { nodeName ->
                 val node = proxies.node(nodeName)
-                // Command snapshots retain old delays while a new test is running.
-                // Sort by the same effective result that the node card displays.
                 when (resolveSingBoxProxyDelayStatus(
                     nodeName = nodeName,
                     delay = node.delay,

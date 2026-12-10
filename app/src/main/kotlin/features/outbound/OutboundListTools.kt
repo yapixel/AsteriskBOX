@@ -4,8 +4,8 @@
 package features.outbound
 
 import app.OutboundState
-import engine.singbox.config.SingBoxDeprecatedConfigValidator
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxDeprecatedConfigValidator
+import engine.network.SingBoxJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -52,7 +52,7 @@ internal fun duplicateOutbounds(
 
 internal fun isInvalidOutbound(
     outbound: OutboundState,
-    formatter: SingBoxOutboundConfigFormatter = LibboxSingBoxOutboundConfigFormatter,
+    formatter: SingBoxOutboundConfigFormatter = JsonSingBoxOutboundConfigFormatter,
 ): Boolean = try {
     val root = requireNotNull(SingBoxJson.parseToJsonElement(outbound.json) as? JsonObject)
     val document = OutboundEditorDocument(root)

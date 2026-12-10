@@ -3,8 +3,6 @@
 
 package features.outbound
 
-import engine.singbox.plugin.vlessListValues
-import engine.singbox.plugin.withoutXrayVlessExtensions
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement

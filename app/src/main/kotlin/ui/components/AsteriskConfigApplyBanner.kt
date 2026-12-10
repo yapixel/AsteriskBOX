@@ -74,10 +74,7 @@ internal fun rememberAsteriskConfigApplyController(): AsteriskConfigApplyControl
                     serviceOperationState.operation = HomeServiceOperation.Applying
                     services.appScope.launch(Dispatchers.Main.immediate) {
                         try {
-                            val result = services.proxyServiceUseCase.applyConfiguration(
-                                snapshot,
-                                services.singBoxRuntime::reloadVpnConfiguration,
-                            )
+                            val result = services.proxyServiceUseCase.applyConfiguration(snapshot)
                             when (result) {
                                 is ProxyServiceResult.Success -> {
                                     updateAppState { state ->
@@ -85,8 +82,11 @@ internal fun rememberAsteriskConfigApplyController(): AsteriskConfigApplyControl
                                             proxyRunning = result.proxyRunning,
                                             localProxyPort = result.appState?.localProxyPort
                                                 ?: state.localProxyPort,
-                                            singBoxControlPort = result.appState?.singBoxControlPort
-                                                ?: state.singBoxControlPort,
+                                            honkNativeApiPort = result.appState?.honkNativeApiPort
+                                                ?: state.honkNativeApiPort,
+                                            honkNativeApiSecret = result.appState?.honkNativeApiSecret
+                                                ?.takeIf(String::isNotBlank)
+                                                ?: state.honkNativeApiSecret,
                                             pendingConfigRestart = state.pendingConfigRestart &&
                                                 state.runtimeConfigChangedFrom(snapshot),
                                         )

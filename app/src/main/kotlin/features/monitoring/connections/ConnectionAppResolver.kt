@@ -4,8 +4,8 @@
 package features.monitoring.connections
 
 import android.content.Context
-import engine.singbox.runtime.SingBoxConnection
 import features.monitoring.MonitoringAppLookup
+import features.monitoring.SingBoxConnection
 import java.util.Locale
 
 /**

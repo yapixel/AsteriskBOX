@@ -9,7 +9,6 @@ import androidx.compose.ui.res.stringResource
 import app.SingBoxDnsRuleLogicalModeOr
 import app.SingBoxDnsRuleState
 import app.SingBoxDnsRuleTypeLogical
-import engine.singbox.config.hasValidDnsRuleStructure
 import app.R
 import features.routing.LogicalRuleConditionsCard
 

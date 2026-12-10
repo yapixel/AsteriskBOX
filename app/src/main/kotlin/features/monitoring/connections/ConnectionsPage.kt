@@ -63,10 +63,10 @@ import app.collectAppState
 import app.managedReferenceRemarks
 import app.visibleManagedReference
 import coil3.compose.AsyncImage
-import engine.singbox.runtime.ConnectionRouteKind
-import engine.singbox.runtime.SingBoxConnection
 import features.monitoring.ConnectionMonitorStatus
+import features.monitoring.ConnectionRouteKind
 import features.monitoring.ConnectionSort
+import features.monitoring.SingBoxConnection
 import features.monitoring.MonitoringConnectionsFocusState
 import features.monitoring.overlay.ConnectionOverlayToggle
 import features.monitoring.MonitoringDnsSummary
@@ -87,11 +87,11 @@ import features.monitoring.dns.DnsRecordFilter
 import features.monitoring.dns.filterDnsRecords
 import features.monitoring.reduceConnections
 import features.monitoring.resolveDisplayedConnections
-import features.proxy.app.model.ProxyAppIconRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import system.ANDROID_APP_ICON_SIZE_DP
+import system.ProxyAppIconRequest
 import ui.components.AsteriskActionButton
 import ui.components.AsteriskCancelButton
 import ui.components.AsteriskDropdownMenuItem

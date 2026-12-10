@@ -5,44 +5,6 @@ package features.settings
 
 import app.AppState
 import app.SingBoxDnsServerState
-import engine.singbox.DefaultSingBoxSnifferProtocols
-import engine.singbox.DefaultSingBoxSnifferTimeout
-
-internal data class TunSettingsDraft(
-    val mtu: String = "",
-    val vpnDns: String = "",
-    val ipv4Cidr: String = "",
-    val ipv6Cidr: String = "",
-)
-
-internal fun AppState.toTunSettingsDraft(): TunSettingsDraft {
-    return TunSettingsDraft(
-        mtu = tunMtu,
-        vpnDns = tunVpnDns,
-        ipv4Cidr = tunIpv4Cidr,
-        ipv6Cidr = tunIpv6Cidr,
-    )
-}
-
-internal data class LocalProxySettingsDraft(
-    val transparentProxyPort: String = "",
-    val port: String = "",
-    val enableDynamicPort: Boolean = false,
-    val listenAllInterfaces: Boolean = false,
-    val username: String = "",
-    val password: String = "",
-)
-
-internal fun AppState.toLocalProxySettingsDraft(): LocalProxySettingsDraft {
-    return LocalProxySettingsDraft(
-        transparentProxyPort = transparentProxyPort,
-        port = localProxyPort,
-        enableDynamicPort = enableDynamicLocalProxyPort,
-        listenAllInterfaces = localProxyListenAllInterfaces,
-        username = localProxyUsername,
-        password = localProxyPassword,
-    )
-}
 
 internal data class DnsSettingsDraft(
     val enableLocalDns: Boolean = true,
@@ -79,20 +41,6 @@ internal fun AppState.toDnsSettingsDraft(): DnsSettingsDraft {
         storeDns = storeDns,
         dnsServers = dnsServers,
         nextDnsServerId = nextDnsServerId,
-    )
-}
-
-internal data class SnifferSettingsDraft(
-    val enableSniffer: Boolean = true,
-    val snifferProtocols: List<String> = DefaultSingBoxSnifferProtocols,
-    val snifferTimeout: String = DefaultSingBoxSnifferTimeout,
-)
-
-internal fun AppState.toSnifferSettingsDraft(): SnifferSettingsDraft {
-    return SnifferSettingsDraft(
-        enableSniffer = enableSniffer,
-        snifferProtocols = snifferProtocols,
-        snifferTimeout = snifferTimeout,
     )
 }
 

@@ -4,7 +4,7 @@
 package features.dns
 
 import engine.network.isIpAddress
-import engine.singbox.isSingBoxUnsigned16
+import engine.network.isSingBoxUnsigned16
 
 internal fun isDnsNetworkServerAddress(value: String): Boolean {
     val address = value.trim()

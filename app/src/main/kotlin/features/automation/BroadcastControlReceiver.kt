@@ -88,7 +88,7 @@ private class BroadcastControlHandler(
                 if (!running) {
                     ProxyServiceResult.Success(proxyRunning = false)
                 } else {
-                    proxyServiceUseCase.stop(state.runMode)
+                    proxyServiceUseCase.stop()
                 }
             }
 
@@ -101,7 +101,7 @@ private class BroadcastControlHandler(
 
     private suspend fun syncProxyRunningState(): Boolean {
         val currentState = stateStore.state.value
-        val running = runCatching { proxyEngine.status(currentState.runMode, currentState).running }
+        val running = runCatching { proxyEngine.status(currentState).running }
             .onFailure { error ->
                 AndroidAppLogger.warn(LogTag, "Failed to read proxy status for external control", error)
             }
@@ -122,7 +122,9 @@ private class BroadcastControlHandler(
                     state.copy(
                         proxyRunning = result.proxyRunning,
                         localProxyPort = result.appState?.localProxyPort ?: state.localProxyPort,
-                        singBoxControlPort = result.appState?.singBoxControlPort ?: state.singBoxControlPort,
+                        honkNativeApiPort = result.appState?.honkNativeApiPort ?: state.honkNativeApiPort,
+                        honkNativeApiSecret = result.appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                            ?: state.honkNativeApiSecret,
                     )
                 }
                 AndroidAppLogger.info(LogTag, "Broadcast control ${command.actionName} completed: running=${result.proxyRunning}")

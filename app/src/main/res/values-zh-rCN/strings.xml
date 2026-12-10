@@ -310,6 +310,14 @@
     <string name="monitor_network_public">公网地址</string>
     <string name="monitor_network_request_duration_value">请求耗时 %1$d ms</string>
     <string name="monitor_network_title">网络状态</string>
+    <string name="monitor_network_datapath">数据面诊断</string>
+    <string name="monitor_network_datapath_kind">类型</string>
+    <string name="monitor_network_datapath_state">状态</string>
+    <string name="monitor_network_datapath_generation">代次</string>
+    <string name="monitor_network_datapath_admission">准入</string>
+    <string name="monitor_network_datapath_degradations">降级原因</string>
+    <string name="monitor_network_datapath_healthy">健康</string>
+    <string name="monitor_network_datapath_unavailable">honk 未运行时无法读取数据面诊断信息。</string>
 
     <!-- Network quality test -->
     <string name="monitor_network_quality_config_url">配置 URL</string>
@@ -930,9 +938,12 @@
 
     <!-- Configurations -->
     <string name="settings_config_preview">配置预览</string>
+    <string name="settings_config_preview_diagnostics">编译诊断</string>
+    <string name="settings_config_preview_errors_count">%1$d 个错误</string>
     <string name="settings_config_preview_failed">预览配置失败</string>
-    <string name="settings_config_preview_summary">预览当前 sing-box 配置文件</string>
-    <string name="settings_sing_box_validation_failed">sing-box 拒绝了这些设置，请检查字段后重试</string>
+    <string name="settings_config_preview_summary">预览编译后的 config.dae 与诊断提示</string>
+    <string name="settings_config_preview_warnings_count">%1$d 条警告</string>
+    <string name="settings_sing_box_validation_failed">配置校验未通过，请检查字段后重试</string>
 
     <!-- Override scripts -->
     <string name="singbox_override_script_debug_copy">复制报告</string>
@@ -1791,4 +1802,38 @@
     <string name="update_error_cannot_install">无法启动安装程序：%1$s</string>
     <string name="settings_dynamic_vpn_tether_bypass_title">热点优先跟随系统 VPN</string>
     <string name="settings_dynamic_vpn_tether_bypass_summary">系统 VPN 连接时热点流量自动切换至该 VPN 出口，断开后无缝回落至 sing-box 代理</string>
+
+    <!-- Hurge engine and atpd supervisor -->
+    <string name="settings_honk_engine">honk 内核</string>
+    <string name="settings_honk_dial_mode">拨号模式</string>
+    <string name="settings_honk_dial_mode_summary">选择 honk 解析并连接目标的方式（ip、domain、domain+、domain++）</string>
+    <string name="settings_honk_wan_interface">WAN 接口</string>
+    <string name="settings_honk_wan_interface_invalid">请输入不含控制或特殊字符的有效接口名</string>
+    <string name="settings_honk_wan_interface_summary">honk 出站绑定的网络接口，通常保持 auto 或指定网卡名</string>
+    <string name="settings_honk_native_api_port">Native API 端口</string>
+    <string name="settings_honk_native_api_port_summary">用于实时遥测与热重载的本地回环（127.0.0.1）端口</string>
+    <string name="settings_atpd_supervisor">守护进程与 Google VPN</string>
+    <string name="settings_atpd_boot_script_summary">写入 /data/adb/service.d/hurge_start.sh 以实现开机自启</string>
+    <string name="settings_atpd_vpn_auto_mode">Google VPN 自动切换</string>
+    <string name="settings_atpd_vpn_auto_mode_summary">当系统 Google VPN 连接或断开时自动切换核心运行模式</string>
+    <string name="settings_atpd_vpn_target_mode">VPN 连接时目标模式</string>
+    <string name="settings_atpd_vpn_target_mode_summary">系统 Google VPN 连接后切换到的运行模式</string>
+    <string name="settings_atpd_vpn_fallback_mode">VPN 断开后回退模式</string>
+    <string name="settings_atpd_vpn_fallback_mode_summary">系统 Google VPN 断开后恢复的运行模式</string>
+    <string name="settings_atpd_vpn_bypass_routes">VPN 绕过路由</string>
+    <string name="settings_atpd_vpn_bypass_routes_empty">尚未配置 VPN 绕过网段</string>
+    <string name="settings_atpd_vpn_bypass_routes_input">绕过网段（CIDR）</string>
+    <string name="settings_atpd_vpn_bypass_routes_invalid">请输入前缀非 /0 的有效 IPv4 或 IPv6 CIDR（例如 10.0.0.0/8）</string>
+    <string name="settings_atpd_vpn_bypass_routes_limit">最多支持 %1$d 条绕过网段</string>
+    <string name="settings_atpd_vpn_bypass_routes_none">未配置</string>
+    <string name="settings_atpd_vpn_bypass_routes_selected">已配置 {count} 条网段</string>
+    <string name="settings_atpd_vpn_bypass_routes_summary">Google VPN 激活时通过 atpd 直连绕过的网段（最多 16 条）</string>
+    <string name="settings_atpd_vpn_bypass_routes_too_long">绕过网段列表总长度超出 atp.conf 限制</string>
+    <string name="settings_atpd_tcp_congestion">TCP 拥塞控制</string>
+    <string name="settings_atpd_tcp_congestion_summary">配置由 atpd 管理的内核 TCP 拥塞控制算法（支持 BBRv3）</string>
+    <string name="settings_atpd_tcp_congestion_auto">自动</string>
+    <string name="settings_atpd_tcp_congestion_bbr3">BBRv3</string>
+    <string name="settings_atpd_tcp_congestion_bbr">BBR</string>
+    <string name="settings_atpd_tcp_congestion_cubic">CUBIC</string>
+    <string name="settings_atpd_tcp_congestion_off">关闭</string>
 </resources>

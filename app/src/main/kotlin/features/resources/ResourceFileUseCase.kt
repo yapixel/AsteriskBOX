@@ -10,6 +10,7 @@ import app.CustomResourceFileState
 import app.ResourceFileKind
 import app.ResourceFileUpdateSource
 import app.ResourceFilesStatus
+import engine.honk.runtime.HonkRuntimeRepository
 import features.resources.runtime.AndroidResourceFileRepository
 import features.resources.runtime.AndroidResourceCatalogRepository
 import system.AndroidRootShellGateway
@@ -20,11 +21,13 @@ class ResourceFileUseCase(
     private val resourceFilePicker: suspend () -> Uri?,
     currentAppState: () -> AppState,
     rootShell: RootShellGateway = AndroidRootShellGateway(),
+    honkRuntime: () -> HonkRuntimeRepository? = { null },
 ) {
     private val repository = AndroidResourceFileRepository(
         context = context.applicationContext,
         currentAppState = currentAppState,
         rootShell = rootShell,
+        honkRuntime = honkRuntime,
     )
     private val catalogRepository = AndroidResourceCatalogRepository()
 
@@ -109,10 +112,6 @@ class ResourceFileUseCase(
         customFile: CustomResourceFileState,
     ): ResourceTextEditorSnapshot {
         return repository.readCustomText(customFile)
-    }
-
-    internal suspend fun readCustomRuleSetPreview(customFile: CustomResourceFileState): String {
-        return repository.readCustomRuleSetPreview(customFile)
     }
 
     internal suspend fun saveCustomText(

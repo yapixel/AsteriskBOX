@@ -4,8 +4,6 @@
 package features.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,48 +13,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.AppState
 import app.LocalAppServices
-import app.modes.RunModeEbpf
-import app.modes.RunModeTproxy
-import app.modes.isRootRunMode
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import app.R
+import engine.honk.config.validateHurgeConfiguration
 import features.logs.FailureLogContext
 import features.logs.reportFailure
-import features.settings.servicecontrol.ServiceControlOperationState
-import features.settings.sheets.TunBypassRuleSetBottomSheet
-import features.settings.sheets.TunSharedNetworkBottomSheet
-import features.settings.sheets.EbpfEndpointConnectedBypassBottomSheet
-import features.settings.sheets.sanitizeEbpfEndpointConnectedBypassIpCidr
-import features.settings.sheets.sanitizeEbpfEndpointConnectedBypassPort
-import features.settings.sheets.sanitizeIpCidrList
-import features.settings.sheets.sanitizePortList
-import features.settings.sheets.ExternalInterfacesBottomSheet
-import features.settings.sheets.IgnoredInterfacesBottomSheet
 import features.settings.sheets.ConnectionTestSettingsBottomSheet
-import features.settings.sheets.LocalProxySettingsBottomSheet
+import features.settings.sheets.NativeApiPortBottomSheet
 import features.settings.sheets.NetworkQualitySettingsSheet
 import features.settings.sheets.NetworkQualityTestSheet
 import features.settings.sheets.PersonalizationSettingsBottomSheet
-import features.settings.sheets.PrivateAddressBottomSheet
-import features.settings.sheets.SnifferSettingsBottomSheet
-import features.settings.sheets.ServiceControlBottomSheet
-import features.settings.sheets.TunSettingsBottomSheet
+import features.settings.sheets.VpnBypassRoutesBottomSheet
+import features.settings.sheets.WanInterfaceBottomSheet
 import features.settings.sheets.rememberNetworkQualityTestController
-import features.settings.sheets.sanitizeTunBypassRuleSetTags
-import features.settings.sheets.sanitizeTunSharedNetworkInterfaces
-import features.settings.sheets.sanitizeExternalInterfaces
-import features.settings.sheets.sanitizeIgnoredInterfaceSelectors
-import features.settings.sheets.sanitizePrivateAddressCidrs
+import features.settings.sheets.sanitizeAtpdBypassRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import app.R
 
 @Composable
 internal fun SettingsBottomSheetsHost(
     appState: AppState,
     sheetState: SettingsSheetState,
-    tunBypassRuleSetChoices: List<Pair<String, String>>,
     colorModeOptions: List<String>,
     keyColorOptions: List<String>,
     chartStyleOptions: List<String>,
@@ -68,10 +46,6 @@ internal fun SettingsBottomSheetsHost(
     val scope = rememberCoroutineScope()
     val validationFailedMessage = stringResource(R.string.settings_sing_box_validation_failed)
     var validating by remember { mutableStateOf(false) }
-    val serviceControlSaving by ServiceControlOperationState.saving.collectAsState()
-    val serviceControlError by ServiceControlOperationState.error.collectAsState()
-    val applyServiceControl = services.applyServiceControlUseCase
-    val serviceControlFailedMessage = stringResource(R.string.settings_service_control_save_failed)
 
     fun validateAndCommit(
         operation: String,
@@ -84,7 +58,7 @@ internal fun SettingsBottomSheetsHost(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(context, candidateState)
+                    validateHurgeConfiguration(context, candidateState)
                 }
                 var committed = false
                 updateAppState { current ->
@@ -126,257 +100,52 @@ internal fun SettingsBottomSheetsHost(
             sheetState.showConnectionTestSettings = false
         },
     )
-    LocalProxySettingsBottomSheet(
-        show = sheetState.showLocalProxySettings,
+
+    VpnBypassRoutesBottomSheet(
+        show = sheetState.showVpnBypassRoutes,
         saving = validating,
-        showInboundProxyPort = appState.runMode == RunModeTproxy,
-        lockInboundProxyPort = appState.runMode == RunModeTproxy && appState.proxyRunning,
-        inboundProxyPort = sheetState.localProxySettingsDraft.transparentProxyPort,
-        port = sheetState.localProxySettingsDraft.port,
-        enableDynamicPort = sheetState.localProxySettingsDraft.enableDynamicPort,
-        listenAllInterfaces = sheetState.localProxySettingsDraft.listenAllInterfaces,
-        username = sheetState.localProxySettingsDraft.username,
-        password = sheetState.localProxySettingsDraft.password,
-        onInboundProxyPortChange = {
-            sheetState.localProxySettingsDraft = sheetState.localProxySettingsDraft.copy(transparentProxyPort = it)
-        },
-        onPortChange = {
-            sheetState.localProxySettingsDraft = sheetState.localProxySettingsDraft.copy(
-                port = it,
-            )
-        },
-        onEnableDynamicPortChange = {
-            sheetState.localProxySettingsDraft = sheetState.localProxySettingsDraft.copy(enableDynamicPort = it)
-        },
-        onListenAllInterfacesChange = {
-            sheetState.localProxySettingsDraft = sheetState.localProxySettingsDraft.copy(listenAllInterfaces = it)
-        },
-        onUsernameChange = {
-            sheetState.localProxySettingsDraft = sheetState.localProxySettingsDraft.copy(username = it)
-        },
-        onPasswordChange = {
-            sheetState.localProxySettingsDraft = sheetState.localProxySettingsDraft.copy(password = it)
-        },
-        onDismissRequest = { sheetState.showLocalProxySettings = false },
-        onSave = { inboundProxyPort, port, enableDynamicPort, listenAllInterfaces, username, password ->
+        routes = sheetState.vpnBypassRoutesDraft,
+        onRoutesChange = { sheetState.vpnBypassRoutesDraft = it },
+        onDismissRequest = { if (!validating) sheetState.showVpnBypassRoutes = false },
+        onSave = { sanitizedRoutes ->
             validateAndCommit(
-                operation = "save_local_proxy_settings",
-                transform = { state ->
-                    val lockInboundProxyPort = state.runMode == RunModeTproxy && state.proxyRunning
-                    state.copy(
-                        transparentProxyPort = when {
-                            lockInboundProxyPort -> state.transparentProxyPort
-                            state.runMode == RunModeTproxy -> inboundProxyPort
-                            else -> state.transparentProxyPort
-                        },
-                        localProxyPort = port,
-                        enableDynamicLocalProxyPort = enableDynamicPort,
-                        localProxyListenAllInterfaces = listenAllInterfaces,
-                        localProxyUsername = username,
-                        localProxyPassword = password,
-                    )
-                },
-                close = { sheetState.showLocalProxySettings = false },
+                operation = "save_atpd_vpn_bypass_routes",
+                transform = { state -> state.copy(atpdVpnBypassRoutes = sanitizedRoutes.sanitizeAtpdBypassRoutes()) },
+                close = { sheetState.showVpnBypassRoutes = false },
             )
         },
     )
-    TunSettingsBottomSheet(
-        show = sheetState.showTunSettings,
+
+    WanInterfaceBottomSheet(
+        show = sheetState.showWanInterface,
         saving = validating,
-        mtu = sheetState.tunSettingsDraft.mtu,
-        vpnDns = sheetState.tunSettingsDraft.vpnDns,
-        ipv4Cidr = sheetState.tunSettingsDraft.ipv4Cidr,
-        ipv6Cidr = sheetState.tunSettingsDraft.ipv6Cidr,
-        showVpnDns = false,
-        onMtuChange = {
-            sheetState.tunSettingsDraft = sheetState.tunSettingsDraft.copy(mtu = it)
-        },
-        onVpnDnsChange = { sheetState.tunSettingsDraft = sheetState.tunSettingsDraft.copy(vpnDns = it) },
-        onIpv4CidrChange = { sheetState.tunSettingsDraft = sheetState.tunSettingsDraft.copy(ipv4Cidr = it) },
-        onIpv6CidrChange = { sheetState.tunSettingsDraft = sheetState.tunSettingsDraft.copy(ipv6Cidr = it) },
-        onDismissRequest = { sheetState.showTunSettings = false },
-        onSave = { mtu, vpnDns, ipv4Cidr, ipv6Cidr ->
+        value = sheetState.wanInterfaceDraft,
+        onValueChange = { sheetState.wanInterfaceDraft = it },
+        onDismissRequest = { if (!validating) sheetState.showWanInterface = false },
+        onSave = { wanInterface ->
             validateAndCommit(
-                operation = "save_tun_settings",
-                transform = { state ->
-                    state.copy(
-                        tunMtu = mtu,
-                        tunVpnDns = state.tunVpnDns,
-                        tunIpv4Cidr = ipv4Cidr,
-                        tunIpv6Cidr = ipv6Cidr,
-                    )
-                },
-                close = { sheetState.showTunSettings = false },
+                operation = "save_honk_wan_interface",
+                transform = { state -> state.copy(honkWanInterface = wanInterface) },
+                close = { sheetState.showWanInterface = false },
             )
         },
     )
-    SnifferSettingsBottomSheet(
-        show = sheetState.showSnifferSettings,
+
+    NativeApiPortBottomSheet(
+        show = sheetState.showNativeApiPort,
         saving = validating,
-        draft = sheetState.snifferSettingsDraft,
-        onDraftChange = { sheetState.snifferSettingsDraft = it },
-        onDismissRequest = { sheetState.showSnifferSettings = false },
-        onSave = { draft ->
+        value = sheetState.nativeApiPortDraft,
+        onValueChange = { sheetState.nativeApiPortDraft = it },
+        onDismissRequest = { if (!validating) sheetState.showNativeApiPort = false },
+        onSave = { apiPort ->
             validateAndCommit(
-                operation = "save_sniffer_settings",
-                transform = { state ->
-                    state.copy(
-                        enableSniffer = draft.enableSniffer,
-                        snifferProtocols = draft.snifferProtocols,
-                        snifferTimeout = draft.snifferTimeout,
-                    )
-                },
-                close = { sheetState.showSnifferSettings = false },
+                operation = "save_honk_native_api_port",
+                transform = { state -> state.copy(honkNativeApiPort = apiPort) },
+                close = { sheetState.showNativeApiPort = false },
             )
         },
     )
-    ExternalInterfacesBottomSheet(
-        show = sheetState.showExternalInterfaces,
-        selectedInterfaces = sheetState.externalInterfacesDraft,
-        onSelectedInterfacesChange = { sheetState.externalInterfacesDraft = it.sanitizeExternalInterfaces() },
-        onDismissRequest = { sheetState.showExternalInterfaces = false },
-        onSave = { interfaces ->
-            updateAppState { state -> state.copy(externalInterfaces = interfaces.sanitizeExternalInterfaces()) }
-            sheetState.showExternalInterfaces = false
-        },
-    )
-    if (sheetState.showServiceControl) {
-        DisposableEffect(Unit) {
-            val observation = ServiceControlOperationState.observeSheet()
-            onDispose { observation.close() }
-        }
-    }
-    ServiceControlBottomSheet(
-        show = sheetState.showServiceControl,
-        saving = serviceControlSaving,
-        draft = sheetState.serviceControlDraft,
-        runtimeError = serviceControlError,
-        onDraftChange = {
-            ServiceControlOperationState.clearError()
-            sheetState.serviceControlDraft = it
-        },
-        onDismissRequest = {
-            if (!serviceControlSaving) sheetState.showServiceControl = false
-        },
-        onSave = { draft ->
-            if (!serviceControlSaving) {
-                ServiceControlOperationState.launch(services.appScope) {
-                    try {
-                        val applied = applyServiceControl.apply(appState, draft)
-                        updateAppState { current ->
-                            val updated = current.copy(
-                                serviceControl = applied.serviceControl,
-                                proxyRunning = applied.proxyRunning,
-                                localProxyPort = applied.localProxyPort,
-                            )
-                            if (applied.runMode.isRootRunMode()) updated.copy(pendingConfigRestart = false) else updated
-                        }
-                        sheetState.showServiceControl = false
-                    } catch (error: Throwable) {
-                        if (error is CancellationException) throw error
-                        reportFailure(
-                            context = FailureLogContext(
-                                operation = "save_service_control",
-                                stage = "restart_asteriskd",
-                            ),
-                            error = error,
-                        )
-                        val message = error.message?.takeIf(String::isNotBlank)
-                            ?: serviceControlFailedMessage
-                        if (!ServiceControlOperationState.reportError(message)) {
-                            tipNotifier.show(message)
-                        }
-                    }
-                }
-            }
-        },
-    )
-    IgnoredInterfacesBottomSheet(
-        show = sheetState.showIgnoredInterfaces,
-        selectedInterfaces = sheetState.ignoredInterfacesDraft,
-        onSelectedInterfacesChange = {
-            sheetState.ignoredInterfacesDraft = it.sanitizeIgnoredInterfaceSelectors()
-        },
-        onDismissRequest = { sheetState.closeIgnoredInterfaces() },
-        onSave = { interfaces ->
-            updateAppState { state ->
-                state.copy(ignoredInterfaces = interfaces.sanitizeIgnoredInterfaceSelectors())
-            }
-            sheetState.closeIgnoredInterfaces()
-        },
-    )
-    PrivateAddressBottomSheet(
-        show = sheetState.showPrivateAddresses,
-        selectedCidrs = sheetState.privateAddressCidrsDraft,
-        onSelectedCidrsChange = { sheetState.privateAddressCidrsDraft = it.sanitizePrivateAddressCidrs() },
-        onDismissRequest = { sheetState.showPrivateAddresses = false },
-        onSave = { cidrs ->
-            updateAppState { state -> state.copy(privateAddressCidrs = cidrs.sanitizePrivateAddressCidrs()) }
-            sheetState.showPrivateAddresses = false
-        },
-    )
-    TunBypassRuleSetBottomSheet(
-        show = sheetState.showTunBypassRuleSets,
-        saving = validating,
-        choices = tunBypassRuleSetChoices,
-        selectedTags = sheetState.tunBypassRuleSetTagsDraft,
-        bypassPrivateAddress = sheetState.ebpfLocalBypassPrivateAddressDraft,
-        ipCidr = sheetState.ebpfLocalBypassIpCidrDraft,
-        port = sheetState.ebpfLocalBypassPortDraft,
-        onSelectedTagsChange = { tags ->
-            sheetState.tunBypassRuleSetTagsDraft = sanitizeTunBypassRuleSetTags(tags)
-        },
-        onBypassPrivateAddressChange = { sheetState.ebpfLocalBypassPrivateAddressDraft = it },
-        onIpCidrChange = { sheetState.ebpfLocalBypassIpCidrDraft = it },
-        onPortChange = { sheetState.ebpfLocalBypassPortDraft = it },
-        onDismissRequest = { sheetState.showTunBypassRuleSets = false },
-        onSave = {
-            validateAndCommit(
-                operation = "save_root_bypass_rule_sets",
-                transform = { state ->
-                    state.copy(
-                        tunBypassRuleSetTags = sanitizeTunBypassRuleSetTags(sheetState.tunBypassRuleSetTagsDraft),
-                        enableRootEbpfPrivateAddressBypass = sheetState.ebpfLocalBypassPrivateAddressDraft,
-                        ebpfLocalBypassIpCidr = sanitizeIpCidrList(sheetState.ebpfLocalBypassIpCidrDraft),
-                        ebpfLocalBypassPort = sanitizePortList(sheetState.ebpfLocalBypassPortDraft),
-                    )
-                },
-                close = { sheetState.showTunBypassRuleSets = false },
-            )
-        },
-    )
-    TunSharedNetworkBottomSheet(
-        show = sheetState.showTunSharedNetwork,
-        showEbpfOptions = appState.runMode == RunModeEbpf,
-        enableLocalDns = appState.enableLocalDns,
-        dynamicVpnTetheringBypass = sheetState.dynamicVpnTetheringBypassDraft,
-        onDynamicVpnTetheringBypassChange = { sheetState.dynamicVpnTetheringBypassDraft = it },
-        ebpfSharedDataPlane = sheetState.ebpfSharedDataPlaneDraft,
-        ebpfSharedDnsMode = sheetState.ebpfSharedDnsModeDraft,
-        onEbpfSharedDataPlaneChange = { sheetState.ebpfSharedDataPlaneDraft = it },
-        onEbpfSharedDnsModeChange = { sheetState.ebpfSharedDnsModeDraft = it },
-        interfaces = sheetState.tunSharedNetworkInterfacesDraft,
-        onInterfacesChange = { interfaces ->
-            sheetState.tunSharedNetworkInterfacesDraft =
-                interfaces.sanitizeTunSharedNetworkInterfaces()
-        },
-        onDismissRequest = { sheetState.showTunSharedNetwork = false },
-        onSave = { interfaces, dataPlane, dnsMode, dynamicVpnBypass ->
-            updateAppState { state ->
-                state.copy(
-                    tunSharedNetworkInterfaces = interfaces.sanitizeTunSharedNetworkInterfaces(),
-                    ebpfSharedDataPlane = if (state.runMode == RunModeEbpf) dataPlane else state.ebpfSharedDataPlane,
-                    ebpfSharedDnsMode = if (state.runMode == RunModeEbpf) dnsMode else state.ebpfSharedDnsMode,
-                    dynamicVpnTetheringBypass = dynamicVpnBypass,
-                )
-            }
-            sheetState.showTunSharedNetwork = false
-        },
-    )
-    // Apple networkQuality test — overlays the Settings page rather than
-    // pushing a new route. The primary sheet owns outbound selection and the
-    // Start/Cancel action; its settings icon opens a second sheet for the
-    // four test parameters (config URL, max runtime, serial, HTTP/3).
+
     val networkQualityController = rememberNetworkQualityTestController()
     NetworkQualityTestSheet(
         controller = networkQualityController,
@@ -391,8 +160,6 @@ internal fun SettingsBottomSheetsHost(
         onDismissRequest = { networkQualityController.showSettings = false },
     )
 
-    // Appearance > 个性化 — apply-immediately popup for theme, accent colour,
-    // network activity chart style and the auto-hide navigation bar switch.
     PersonalizationSettingsBottomSheet(
         show = sheetState.showPersonalizationSettings,
         colorModeOptions = colorModeOptions,
@@ -419,28 +186,5 @@ internal fun SettingsBottomSheetsHost(
             updateAppState { state -> state.copy(autoHideNavigationBar = enabled) }
         },
         onDismissRequest = { sheetState.showPersonalizationSettings = false },
-    )
-
-    EbpfEndpointConnectedBypassBottomSheet(
-        show = sheetState.showEbpfEndpointConnectedBypass,
-        enabled = sheetState.ebpfEndpointConnectedBypassEnabledDraft,
-        ipCidr = sheetState.ebpfEndpointConnectedBypassIpCidrDraft,
-        port = sheetState.ebpfEndpointConnectedBypassPortDraft,
-        onEnabledChange = { sheetState.ebpfEndpointConnectedBypassEnabledDraft = it },
-        onIpCidrChange = { sheetState.ebpfEndpointConnectedBypassIpCidrDraft = it },
-        onPortChange = { sheetState.ebpfEndpointConnectedBypassPortDraft = it },
-        onDismissRequest = { sheetState.showEbpfEndpointConnectedBypass = false },
-        onSave = {
-            updateAppState { state ->
-                state.copy(
-                    ebpfEndpointConnectedBypassEnabled = sheetState.ebpfEndpointConnectedBypassEnabledDraft,
-                    ebpfEndpointConnectedBypassIpCidr =
-                        sanitizeEbpfEndpointConnectedBypassIpCidr(sheetState.ebpfEndpointConnectedBypassIpCidrDraft),
-                    ebpfEndpointConnectedBypassPort =
-                        sanitizeEbpfEndpointConnectedBypassPort(sheetState.ebpfEndpointConnectedBypassPortDraft),
-                )
-            }
-            sheetState.showEbpfEndpointConnectedBypass = false
-        },
     )
 }

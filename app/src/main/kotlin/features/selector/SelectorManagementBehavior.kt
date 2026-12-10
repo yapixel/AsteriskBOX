@@ -17,10 +17,10 @@ import app.SupportedSingBoxSelectorTypes
 import app.nextAvailableSelectorId
 import app.selectableManagedOutbounds
 import app.selectorRegexMemberTags
-import engine.singbox.SingBoxUnsigned16Max
-import engine.singbox.isNonNegativeSingBoxDuration
-import engine.singbox.isSingBoxDurationNotGreaterThan
-import engine.singbox.singBoxDurationNanosOrNull
+import engine.network.SingBoxUnsigned16Max
+import engine.network.isNonNegativeSingBoxDuration
+import engine.network.isSingBoxDurationNotGreaterThan
+import engine.network.singBoxDurationNanosOrNull
 import java.net.URI
 
 internal fun selectorTargetChoices(

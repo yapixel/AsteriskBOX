@@ -39,13 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.modes.RunModeTproxy
-import app.R
 import ui.components.AsteriskDropdownAnchor
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.IconAccent
 import ui.components.MaskedPreferenceIcon
-import ui.text.formatTemplate
 import ui.theme.AsteriskMotion
 import ui.icons.AsteriskIcons as Icons
 
@@ -336,24 +333,3 @@ internal fun settingsRowMatchesQuery(
 ): Boolean =
     SettingsSearchItem(SettingsSectionId.Theme, title, summary, value, optionText)
         .matchesSettingsQuery(LocalSettingsSearchQuery.current)
-
-@Composable
-internal fun localProxySettingsSummary(
-    runMode: Int,
-    port: String,
-    listenAllInterfaces: Boolean,
-    transparentProxyPort: String,
-): String {
-    val summary = if (listenAllInterfaces) {
-        stringResource(R.string.settings_local_proxy_summary_all_interfaces)
-    } else {
-        stringResource(R.string.settings_local_proxy_summary_fixed)
-    }
-    val localProxySummary = summary.formatTemplate("port" to port)
-    val inboundProxySummary = when (runMode) {
-        RunModeTproxy -> stringResource(R.string.settings_local_proxy_summary_tproxy)
-            .formatTemplate("port" to transparentProxyPort)
-        else -> ""
-    }
-    return listOf(inboundProxySummary, localProxySummary).filter(String::isNotBlank).joinToString("，")
-}

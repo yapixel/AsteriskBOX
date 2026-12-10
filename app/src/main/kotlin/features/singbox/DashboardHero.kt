@@ -109,7 +109,6 @@ import app.R
 import app.modes.RunModeEbpf
 import app.modes.RunModeTproxy
 import app.modes.RunModeTun
-import engine.singbox.normalizedEbpfLocalDataPlane
 import features.home.HomeCompactValue
 import features.home.HomeMonitoringOverviewState
 import features.home.HomeServiceOperation
@@ -120,9 +119,7 @@ import features.home.HomeUptimeParts
 import features.home.homeServiceUptimeParts
 import features.home.nextHomeSparklineScale
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
@@ -296,26 +293,29 @@ internal fun HomePowerHero(
     val latestOnRadarGeometryChange by rememberUpdatedState(onRadarGeometryChange)
 
     val services = LocalAppServices.current
-    val serviceStartedAtMillis by remember(services.singBoxRuntime) {
-        services.singBoxRuntime.state
-            .map { it.serviceStartedAtMillis }
-            .distinctUntilChanged()
-    }.collectAsState(initial = services.singBoxRuntime.state.value.serviceStartedAtMillis)
-    val uptimeMillis by produceState(
-        initialValue = if (running && serviceStartedAtMillis > 0L) {
-            (System.currentTimeMillis() - serviceStartedAtMillis).coerceAtLeast(0L)
+    val runtimeStatus by services.honkRuntime.status.collectAsState()
+    val statusUptimeMillis = remember(runtimeStatus.coreRunning, runtimeStatus.uptimeSec) {
+        if (runtimeStatus.coreRunning && runtimeStatus.uptimeSec > 0L) {
+            runtimeStatus.uptimeSec * 1_000L
         } else {
             null
-        },
+        }
+    }
+    val uptimeBaseElapsedMillis = remember(runtimeStatus.coreRunning, runtimeStatus.uptimeSec) {
+        if (statusUptimeMillis != null) SystemClock.elapsedRealtime() else 0L
+    }
+    val uptimeMillis by produceState(
+        initialValue = statusUptimeMillis,
         running,
-        serviceStartedAtMillis,
+        statusUptimeMillis,
+        uptimeBaseElapsedMillis,
     ) {
-        if (!running || serviceStartedAtMillis <= 0L) {
+        if (!running || statusUptimeMillis == null) {
             value = null
             return@produceState
         }
         while (true) {
-            val elapsed = (System.currentTimeMillis() - serviceStartedAtMillis).coerceAtLeast(0L)
+            val elapsed = statusUptimeMillis + (SystemClock.elapsedRealtime() - uptimeBaseElapsedMillis).coerceAtLeast(0L)
             value = elapsed
             val nextTickDelay = 1_000L - (elapsed % 1_000L)
             delay(nextTickDelay.coerceAtLeast(50L).milliseconds)
@@ -1811,4 +1811,4 @@ internal fun runModeLabel(runMode: Int): String {
 
 // Mirrors runModeLabel: anything that is not TPROXY or TUN runs the eBPF inbound, whose local data_plane is shown.
 internal fun runModeDataPlane(runMode: Int, ebpfLocalDataPlane: String): String? =
-    if (runMode == RunModeTproxy || runMode == RunModeTun) null else ebpfLocalDataPlane.normalizedEbpfLocalDataPlane()
+    if (runMode == RunModeTproxy || runMode == RunModeTun) null else ebpfLocalDataPlane.trim().takeIf(String::isNotEmpty)

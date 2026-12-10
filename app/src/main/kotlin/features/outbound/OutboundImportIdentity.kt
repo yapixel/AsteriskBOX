@@ -4,7 +4,7 @@
 package features.outbound
 
 import app.OutboundState
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import features.importing.ImportFingerprint
 import features.importing.importFingerprint
 import kotlinx.serialization.json.JsonObject

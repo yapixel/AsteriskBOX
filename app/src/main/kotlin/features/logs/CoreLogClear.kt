@@ -4,29 +4,38 @@
 package features.logs
 
 import android.content.Context
-import engine.singbox.SingBoxCoreLogPaths
-import engine.singbox.clearCoreLogFilesAsApp
-import engine.singbox.prepareSingBoxCoreLogPaths
+import engine.atpd.AtpdRuntimePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import system.AndroidRootShellGateway
+import system.ShellExecOptions
+import utils.shellQuote
 
 internal suspend fun Context.clearCoreLogFile(logFile: SingBoxLogFile) {
-    val logPath = applicationContext.prepareSingBoxCoreLogPaths().pathOf(logFile)
-    if (logPath.isBlank()) {
-        return
-    }
-
+    val errorFile = applicationContext.androidCoreLogErrorFile()
     withContext(Dispatchers.IO) {
-        clearCoreLogFilesAsApp(
-            logPaths = listOf(logPath),
-            logTag = LogTag,
-        )
-    }
-}
-
-private fun SingBoxCoreLogPaths.pathOf(logFile: SingBoxLogFile): String {
-    return when (logFile) {
-        SingBoxLogFile.Error -> errorLogPath
+        when (logFile) {
+            SingBoxLogFile.Error -> {
+                runCatching {
+                    if (errorFile.exists() && !errorFile.delete()) {
+                        errorFile.writeText("")
+                    }
+                }.onFailure { error ->
+                    AndroidAppLogger.warn(LogTag, "Failed to clear error log file", error)
+                }
+                val rootShell = AndroidRootShellGateway()
+                if (rootShell.hasRootAccess()) {
+                    val atpQuoted = AtpdRuntimePaths.ATP_LOG.shellQuote()
+                    val honkQuoted = AtpdRuntimePaths.HONK_LOG.shellQuote()
+                    val cmd = "for f in $atpQuoted $honkQuoted; do [ -f \"\$f\" ] && : > \"\$f\" || true; done"
+                    runCatching {
+                        rootShell.exec(cmd, ShellExecOptions(logFailure = false))
+                    }.onFailure { error ->
+                        AndroidAppLogger.warn(LogTag, "Failed to clear Hurge runtime logs", error)
+                    }
+                }
+            }
+        }
     }
 }
 

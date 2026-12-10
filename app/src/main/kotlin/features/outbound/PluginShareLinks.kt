@@ -3,11 +3,7 @@
 
 package features.outbound
 
-import engine.singbox.plugin.decodeMieruTrafficPattern
-import engine.singbox.plugin.encodeMieruTrafficPatternBase64
-import engine.singbox.plugin.mieruMultiplexingLevel
-import engine.singbox.plugin.textList
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject

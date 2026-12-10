@@ -9,10 +9,10 @@ import app.SupportedSingBoxEndpointTypes
 import app.isManagedSingBoxTag
 import app.managedEndpointTag
 import app.managedOutboundGroupSelectorTag
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.SingBoxDeprecatedConfigValidator
-import engine.singbox.config.SingBoxJson
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
+import engine.network.SingBoxDeprecatedConfigValidator
+import engine.network.SingBoxJson
 import features.importing.ImportIssue
 import features.importing.ImportIssueReason
 import features.importing.ImportIssueSeverity

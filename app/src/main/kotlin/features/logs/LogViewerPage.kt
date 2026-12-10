@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,12 +68,33 @@ fun CoreLogsPage(
 ) {
     val services = LocalAppServices.current
     val context = LocalContext.current
+    val honkLogs by services.honkRuntime.logs.collectAsState()
+    val liveHonkEntries = remember(honkLogs) {
+        honkLogs.mapIndexed { index, record ->
+            val time = record.ts.take(19).replace('T', ' ').ifBlank { currentLogTime() }
+            val msg = if (record.target.isNotBlank()) {
+                "[${record.target}] ${record.message}"
+            } else {
+                record.message
+            }
+            CoreLogEntry(
+                id = -(index + 1L),
+                time = time,
+                level = record.level.lowercase(),
+                message = msg,
+            )
+        }
+    }
     LogViewerPage(
         padding = padding,
         title = stringResource(R.string.core_logs_title),
         repository = services.coreLogRepository,
         levelFilters = CoreLogLevelFilters,
-        onClear = { context.clearCoreLogFile(SingBoxLogFile.Error) },
+        extraEntries = liveHonkEntries,
+        onClear = {
+            services.honkRuntime.clearLogs()
+            context.clearCoreLogFile(SingBoxLogFile.Error)
+        },
     )
 }
 
@@ -95,6 +117,7 @@ private fun LogViewerPage(
     title: String,
     repository: CoreLogRepository,
     levelFilters: List<LogLevelFilter>,
+    extraEntries: List<CoreLogEntry> = emptyList(),
     onClear: suspend () -> Unit = {},
 ) {
     val isWideScreen = LocalIsWideScreen.current
@@ -107,12 +130,30 @@ private fun LogViewerPage(
     val scope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
     var refreshing by remember { mutableStateOf(false) }
-    var logEntries by remember(repository) { mutableStateOf(repository.entries.value) }
+    var repoEntries by remember(repository) { mutableStateOf(repository.entries.value) }
+    var paused by remember { mutableStateOf(false) }
+    val logEntries = remember(repoEntries, extraEntries, paused) {
+        if (extraEntries.isEmpty()) {
+            repoEntries
+        } else {
+            val seen = HashSet<Pair<String, String>>(repoEntries.size)
+            val combined = ArrayList<CoreLogEntry>(repoEntries.size + extraEntries.size)
+            repoEntries.forEach { entry ->
+                seen += entry.time to entry.message
+                combined += entry
+            }
+            extraEntries.forEach { entry ->
+                if ((entry.time to entry.message) !in seen) {
+                    combined += entry
+                }
+            }
+            combined.sortedBy(CoreLogEntry::time)
+        }
+    }
     var query by remember { mutableStateOf("") }
     var levelFilter by remember(repository, levelFilters) {
         mutableStateOf(levelFilters.first())
     }
-    var paused by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val displayedLogEntries = remember(logEntries, query, levelFilter) {
@@ -124,9 +165,9 @@ private fun LogViewerPage(
 
     LaunchedEffect(repository, paused) {
         repository.refresh()
-        logEntries = repository.entries.value
+        repoEntries = repository.entries.value
         if (!paused) {
-            repository.entries.collect { entries -> logEntries = entries }
+            repository.entries.collect { entries -> repoEntries = entries }
         }
     }
 
@@ -136,7 +177,7 @@ private fun LogViewerPage(
             refreshing = true
             try {
                 repository.refresh()
-                logEntries = repository.entries.value
+                repoEntries = repository.entries.value
             } finally {
                 refreshing = false
             }

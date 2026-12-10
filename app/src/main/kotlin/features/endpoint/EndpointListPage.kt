@@ -64,7 +64,7 @@ import app.SupportedSingBoxEndpointTypes
 import app.collectAppState
 import app.navigation.Route
 import app.withRemovedManagedOutboundTags
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
 import features.importing.ImportOperation
 import features.importing.ImportResultDialog
 import features.importing.ImportResultPresentation
@@ -156,7 +156,7 @@ internal fun EndpointListPage(padding: PaddingValues) {
             }
             stage = ImportStage.VALIDATE
             withContext(Dispatchers.IO) {
-                validateSingBoxRuntimeConfiguration(
+                validateHurgeConfiguration(
                     context = context,
                     state = plan.state,
                 )
@@ -601,11 +601,7 @@ private fun EndpointEmptyState(hasQuery: Boolean) {
 @Composable
 internal fun endpointTypeTitle(type: String): String = stringResource(
     when (type) {
-        "wireguard" -> R.string.endpoint_type_wireguard
         "tailscale" -> R.string.endpoint_type_tailscale
-        "openconnect" -> R.string.endpoint_type_openconnect
-        "openvpn-client" -> R.string.endpoint_type_openvpn_client
-        "masque-client" -> R.string.endpoint_type_masque_client
         else -> R.string.endpoint_editor_invalid
     },
 )
@@ -613,21 +609,13 @@ internal fun endpointTypeTitle(type: String): String = stringResource(
 @Composable
 internal fun endpointTypeSummary(type: String): String = stringResource(
     when (type) {
-        "wireguard" -> R.string.endpoint_type_wireguard_summary
         "tailscale" -> R.string.endpoint_type_tailscale_summary
-        "openconnect" -> R.string.endpoint_type_openconnect_summary
-        "openvpn-client" -> R.string.endpoint_type_openvpn_client_summary
-        "masque-client" -> R.string.endpoint_type_masque_client_summary
         else -> R.string.endpoint_editor_invalid
     },
 )
 
 internal fun endpointTypeIcon(type: String): ImageVector = when (type) {
-    "wireguard" -> Icons.Rounded.Lan
     "tailscale" -> Icons.Rounded.Hub
-    "openconnect" -> Icons.Rounded.Security
-    "openvpn-client" -> Icons.Rounded.VpnLock
-    "masque-client" -> Icons.Rounded.Router
     else -> Icons.Rounded.Router
 }
 

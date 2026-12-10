@@ -3,9 +3,6 @@
 
 package features.dns
 
-import engine.singbox.config.DnsConfigurationMatchFields
-import engine.singbox.config.DnsConfigurationServerTypes
-
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -49,8 +46,8 @@ import androidx.compose.ui.unit.dp
 import app.ManagedOutboundChoice
 import app.LocalAppStateStore
 import app.collectAppState
-import features.proxy.app.AppPackagePickerAction
 import features.resources.runtime.singBoxHostsFiles
+import ui.components.AppPackagePickerAction
 import app.ManagedReferenceChoice
 import app.SingBoxDnsRuleActions
 import app.SingBoxDnsRuleLogicalModeAnd
@@ -60,19 +57,15 @@ import app.SingBoxDnsRuleTypeDefault
 import app.SingBoxDnsRuleTypeLogical
 import app.SingBoxDnsServerState
 import app.SingBoxDnsServerTypes
+import app.DefaultSingBoxDnsTimeout
 import app.visibleManagedReference
 import engine.network.isCidrAddress
 import engine.network.isIpAddress
+import engine.network.isNonNegativeSingBoxDuration
+import engine.network.isSingBoxDnsRCode
+import engine.network.isSingBoxUnsigned32
 import engine.network.isValidFakeIpIpv4Pool
-import engine.singbox.DefaultSingBoxDnsTimeout
-import engine.singbox.config.hasValidDnsRuleStructure
-import engine.singbox.config.DnsRuleBooleanMatchers
-import engine.singbox.config.sanitized
-import engine.singbox.config.withoutInactiveFields
-import engine.singbox.isNonNegativeSingBoxDuration
-import engine.singbox.isSingBoxDnsRCode
-import engine.singbox.isSingBoxUnsigned32
-import engine.singbox.singBoxRuleMatcherValueError
+import engine.network.singBoxRuleMatcherValueError
 import features.settings.DnsSettingsDraft
 import features.settings.sheets.SettingsModalBottomSheet
 import features.settings.sheets.SettingsSheetContent

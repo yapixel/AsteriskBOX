@@ -3,19 +3,17 @@
 
 package features.routing
 
-import engine.singbox.singBoxRuleMatcherValueError
 import app.AppState
 import app.SingBoxRouteRuleActionReject
 import app.SingBoxRouteRuleActionRoute
-import engine.singbox.config.hasLegacyRouteModeMatcher
 import app.SingBoxRouteRuleLogicalModeAnd
 import app.SingBoxRouteRuleLogicalModeOr
 import app.SingBoxRouteRuleState
 import app.SingBoxRouteRuleTypeDefault
 import app.SingBoxRouteRuleTypeLogical
 import app.nextAvailableRouteRuleId
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.withoutInactiveFields
+import engine.network.APP_GLOBAL_SELECTOR
+import engine.network.singBoxRuleMatcherValueError
 
 internal fun AppState.withSavedRouteRule(
     rule: SingBoxRouteRuleState,

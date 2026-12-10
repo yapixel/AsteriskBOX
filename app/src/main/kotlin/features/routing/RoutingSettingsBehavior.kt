@@ -6,7 +6,7 @@ package features.routing
 import app.sanitizedRouteNetworkTypes
 import app.AppState
 import app.SingBoxRouteNetworkStrategies
-import engine.singbox.isNonNegativeSingBoxDuration
+import engine.network.isNonNegativeSingBoxDuration
 
 internal data class RoutingSettingsDraft(
     val routeAutoDetectInterface: Boolean = false,

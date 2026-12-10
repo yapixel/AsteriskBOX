@@ -20,13 +20,14 @@ import app.modes.SingBoxModeDirect
 import data.AndroidAppStateStore
 import engine.proxy.ProxyServiceResult
 import engine.proxy.ProxyServiceUseCase
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
 import features.logs.AndroidAppLogger
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.settings.locale.localizedFromSavedLanguage
 import features.singbox.activeSingBoxNodeTag
+import features.singbox.buildHurgeProxiesState
 import features.singbox.managedOutboundAlias
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ui.feedback.rootOperationTipMessageOrNull
 import java.lang.ref.WeakReference
@@ -49,7 +51,7 @@ class ProxyQuickSettingsTileService : TileService() {
     private var subtitleJob: Job? = null
     private val stateStore by lazy { AndroidAppStateStore.get(applicationContext) }
     private val proxyEngine by lazy { (application as AsteriskApplication).proxyEngine }
-    private val singBoxRuntime by lazy { (application as AsteriskApplication).singBoxRuntime }
+    private val honkRuntime by lazy { (application as AsteriskApplication).honkRuntime }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.localizedFromSavedLanguage())
@@ -67,10 +69,13 @@ class ProxyQuickSettingsTileService : TileService() {
         }
         listeningJob?.cancel()
         listeningJob = serviceScope.launch {
-            val runtime = singBoxRuntime.state.distinctUntilChanged { old, new ->
-                old.running == new.running && old.proxies === new.proxies
+            val runtime = combine(
+                honkRuntime.status.map { it.coreRunning }.distinctUntilChanged(),
+                honkRuntime.groups,
+            ) { coreRunning, groups -> coreRunning to groups }
+            combine(stateStore.state, runtime) { state, (coreRunning, groups) ->
+                state.quickSettingsTileState(coreRunning, groups)
             }
-            combine(stateStore.state, runtime) { state, runtimeState -> state.quickSettingsTileState(runtimeState) }
                 .distinctUntilChanged()
                 .collect { refreshTile() }
         }
@@ -153,16 +158,20 @@ class ProxyQuickSettingsTileService : TileService() {
     private suspend fun refreshRunningSubtitle() {
         val state = stateStore.state.value
         if (state.singBoxMode == SingBoxModeDirect) return
-        val runtime = singBoxRuntime.state.value
-        if (runtime.running && activeSingBoxNodeTag(runtime.proxies) != null) return
-        val proxies = try {
-            singBoxRuntime.readRunningProxyGroups(state)
+        val coreRunning = honkRuntime.status.value.coreRunning
+        val currentGroups = honkRuntime.groups.value
+        if (coreRunning && quickSettingsActiveNodeTag(state, true, currentGroups) != null) return
+        val groups = try {
+            honkRuntime.refreshGroups().getOrNull()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             null
         } ?: return
-        val subtitle = outboundAlias(state, activeSingBoxNodeTag(proxies)) ?: return
+        val subtitle = outboundAlias(
+            state,
+            activeSingBoxNodeTag(buildHurgeProxiesState(state, groups)),
+        ) ?: return
         val tile = qsTile ?: return
         if (tile.state == Tile.STATE_ACTIVE && tile.subtitle?.toString() != subtitle) {
             tile.subtitle = subtitle
@@ -171,9 +180,9 @@ class ProxyQuickSettingsTileService : TileService() {
     }
 
     private suspend fun readProxyRunningState(): Boolean? {
-        val runMode = stateStore.state.value.runMode
+        val state = stateStore.state.value
         return try {
-            proxyEngine.readRootStatus(runMode).running
+            proxyEngine.readStatus(state).running
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -203,7 +212,14 @@ class ProxyQuickSettingsTileService : TileService() {
                 running == null -> null
                 running -> {
                     val state = stateStore.state.value
-                    outboundAlias(state, quickSettingsActiveNodeTag(state, singBoxRuntime.state.value))
+                    outboundAlias(
+                        state,
+                        quickSettingsActiveNodeTag(
+                            state,
+                            honkRuntime.status.value.coreRunning,
+                            honkRuntime.groups.value,
+                        ),
+                    )
                         ?: getString(R.string.quick_settings_tile_running)
                 }
                 else -> getString(R.string.quick_settings_tile_stopped)
@@ -294,7 +310,7 @@ class ProxyQuickSettingsTileService : TileService() {
             val result = if (shouldRun) {
                 proxyServiceUseCase.start(state)
             } else {
-                proxyServiceUseCase.stop(state.runMode)
+                proxyServiceUseCase.stop()
             }
             return when (result) {
                 is ProxyServiceResult.Success -> {
@@ -302,7 +318,9 @@ class ProxyQuickSettingsTileService : TileService() {
                         currentState.copy(
                             proxyRunning = result.proxyRunning,
                             localProxyPort = result.appState?.localProxyPort ?: currentState.localProxyPort,
-                            singBoxControlPort = result.appState?.singBoxControlPort ?: currentState.singBoxControlPort,
+                            honkNativeApiPort = result.appState?.honkNativeApiPort ?: currentState.honkNativeApiPort,
+                            honkNativeApiSecret = result.appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                                ?: currentState.honkNativeApiSecret,
                         )
                     }
                     showToast(

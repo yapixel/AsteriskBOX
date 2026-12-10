@@ -3,22 +3,20 @@
 
 package app
 
-import engine.singbox.config.DnsConfigurationMatchFields
-import engine.singbox.config.DnsConfigurationServerTypes
-import engine.singbox.config.mapDnsConfigurationTags
+import features.dns.DnsConfigurationMatchFields
+import features.dns.DnsConfigurationServerTypes
+import features.dns.mapDnsConfigurationTags
 
 import app.modes.RunModeEbpf
 import app.modes.RunModeTproxy
 import app.modes.RunModeTun
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
+import engine.network.APP_LOCAL_INBOUND
+import engine.network.APP_ROOT_INBOUND
+import engine.network.APP_TUN_INBOUND
+import engine.network.SingBoxJson
 import engine.network.isIpAddress
-import engine.singbox.config.SingBoxJson
-import engine.singbox.config.inheritedGroupDetour
-import engine.singbox.config.groupLandingTargets
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.APP_LOCAL_INBOUND
-import engine.singbox.config.APP_ROOT_INBOUND
-import engine.singbox.config.APP_TUN_INBOUND
 import features.resources.hasSingBoxRuleSetExtension
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement

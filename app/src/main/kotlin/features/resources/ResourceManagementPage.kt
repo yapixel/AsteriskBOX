@@ -98,7 +98,6 @@ fun ResourceManagementPage(
     var returnToSourceAfterCatalogHidden by remember { mutableStateOf(false) }
     val showCustomResourceFileDialog = remember { mutableStateOf(false) }
     var editingCustomResourceFile by remember { mutableStateOf<CustomResourceFileState?>(null) }
-    var previewingCustomResourceFile by remember { mutableStateOf<CustomResourceFileState?>(null) }
     val customResourceFileNameState = rememberTextFieldState()
     val customResourceFileUrlState = rememberTextFieldState()
     val editCustomResourceFileNameState = rememberTextFieldState()
@@ -429,7 +428,6 @@ fun ResourceManagementPage(
         appState.routeRules,
         appState.dnsRules,
         appState.dnsServers,
-        appState.tunBypassRuleSetTags,
     ) {
         appState.customResourceReferenceCounts()
     }
@@ -475,7 +473,7 @@ fun ResourceManagementPage(
         )
         val listPadding = pageListPadding(contentPadding)
         val useResourceGrid = useWideResourceLayout()
-        val builtInFiles = ResourceFileKind.entries.filter { useResourceGrid || it != ResourceFileKind.SingBoxCore }
+        val builtInFiles = ResourceFileKind.entries
         val customFiles = appState.customResourceFiles
         val reorderEnabled = customFiles.size > 1 && !resourceActionRunning
         val preview = rememberReorderPreview(
@@ -513,47 +511,15 @@ fun ResourceManagementPage(
             rememberAsteriskReorderableLazyListState(
                 lazyListState = listState,
                 itemCount = preview.items.size,
-                // Overview, three titles, and the core card precede the resource files.
-                indexOffset = 5 + builtInFiles.size,
+                // Overview and both section titles precede the custom cards.
+                indexOffset = 3 + builtInFiles.size,
                 scrollThresholdPadding = verticalReorderScrollThresholdPadding(listPadding),
                 onMove = preview.onMove,
             )
         }
 
         @Composable
-        fun CoreFileCard(modifier: Modifier = Modifier) {
-            val kind = ResourceFileKind.SingBoxCore
-            ResourceFileCard(
-                modifier = modifier,
-                inGrid = useResourceGrid,
-                fileName = kind.displayName,
-                status = status.statusOf(kind),
-                updateState = updateQueueState.displayStateOf(
-                    ResourceFileUpdateTarget.BuiltIn(kind),
-                ),
-                actionsEnabled = !resourceActionRunning,
-                description = stringResource(R.string.settings_resource_files_root_only),
-                onReplace = {
-                    runResourceFileAction(
-                        action = { resourceFileUseCase.replace(kind, appState.customResourceFiles) },
-                        successMessage = replacedMessage.formatTemplate("name" to kind.displayName),
-                    )
-                },
-                onRestore = {
-                    runResourceFileAction(
-                        action = { resourceFileUseCase.restoreBundled(kind, appState.customResourceFiles) },
-                        successMessage = restoredMessage.formatTemplate("name" to kind.displayName),
-                    )
-                },
-            )
-        }
-
-        @Composable
         fun BuiltInFileCard(kind: ResourceFileKind, modifier: Modifier = Modifier) {
-            if (kind == ResourceFileKind.SingBoxCore) {
-                CoreFileCard(modifier)
-                return
-            }
             ResourceFileCard(
                 modifier = modifier,
                 inGrid = useResourceGrid,
@@ -612,7 +578,6 @@ fun ResourceManagementPage(
                 onModify = { file ->
                     navigator.push(Route.ResourceTextEdit(resourceId = file.id))
                 },
-                onPreview = { file -> previewingCustomResourceFile = file },
                 onDelete = { file ->
                     val remaining = appState.customResourceFiles
                         .filterNot { customFile -> customFile.id == file.id }
@@ -717,10 +682,6 @@ fun ResourceManagementPage(
                 state = listState,
             ) {
                 item(key = "resource_overview") { OverviewCard() }
-                sectionTitleItem(key = "resource_core_section") {
-                    ResourceSectionTitle(stringResource(R.string.settings_resource_files_core_files))
-                }
-                item(key = ResourceFileKind.SingBoxCore.fileName) { CoreFileCard() }
                 sectionTitleItem(key = "resource_rules_section") {
                     ResourceSectionTitle(stringResource(R.string.settings_resource_files_files))
                 }
@@ -759,24 +720,17 @@ fun ResourceManagementPage(
                 }
             }
         }
-        previewingCustomResourceFile?.let { file ->
-            ResourceRuleSetPreviewDialog(file = file, onDismissRequest = { previewingCustomResourceFile = null })
-        }
         ResourceAutoUpdateSheet(
             show = showResourceAutoUpdateSheet,
             enabled = appState.enableResourceAutoUpdate,
-            coreAutoUpdateEnabled = appState.enableResourceCoreAutoUpdate,
             interval = appState.resourceAutoUpdateInterval,
             onDismissRequest = { showResourceAutoUpdateSheet = false },
-            onSave = { enabled, coreEnabled, interval ->
+            onSave = { enabled, interval ->
                 updateAppState { state ->
-                    val coreChanged = state.enableResourceCoreAutoUpdate != coreEnabled ||
-                        (coreEnabled && state.resourceAutoUpdateInterval != interval)
                     state.copy(
                         enableResourceAutoUpdate = enabled,
-                        enableResourceCoreAutoUpdate = coreEnabled,
+                        enableResourceCoreAutoUpdate = false,
                         resourceAutoUpdateInterval = interval,
-                        pendingConfigRestart = state.pendingConfigRestart || (state.proxyRunning && coreChanged),
                     )
                 }
                 showResourceAutoUpdateSheet = false

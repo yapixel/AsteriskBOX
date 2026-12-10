@@ -313,6 +313,14 @@
     <string name="monitor_network_public">Public addresses</string>
     <string name="monitor_network_request_duration_value">Request duration %1$d ms</string>
     <string name="monitor_network_title">Network status</string>
+    <string name="monitor_network_datapath">Datapath diagnostics</string>
+    <string name="monitor_network_datapath_kind">Kind</string>
+    <string name="monitor_network_datapath_state">State</string>
+    <string name="monitor_network_datapath_generation">Generation</string>
+    <string name="monitor_network_datapath_admission">Admission</string>
+    <string name="monitor_network_datapath_degradations">Degradations</string>
+    <string name="monitor_network_datapath_healthy">Healthy</string>
+    <string name="monitor_network_datapath_unavailable">Datapath diagnostics are unavailable while honk is stopped.</string>
 
     <!-- Network quality test -->
     <string name="monitor_network_quality_config_url">Config URL</string>
@@ -944,9 +952,12 @@
 
     <!-- Configurations -->
     <string name="settings_config_preview">Configuration preview</string>
+    <string name="settings_config_preview_diagnostics">Compile diagnostics</string>
+    <string name="settings_config_preview_errors_count">%1$d errors</string>
     <string name="settings_config_preview_failed">Failed to preview the configuration</string>
-    <string name="settings_config_preview_summary">Preview the current sing-box configuration file</string>
-    <string name="settings_sing_box_validation_failed">sing-box rejected these settings. Check the fields and try again.</string>
+    <string name="settings_config_preview_summary">Preview compiled config.dae and compile diagnostics</string>
+    <string name="settings_config_preview_warnings_count">%1$d warnings</string>
+    <string name="settings_sing_box_validation_failed">Configuration validation failed. Check the fields and try again.</string>
 
     <!-- Override scripts -->
     <string name="singbox_override_script_debug_copy">Copy report</string>
@@ -1813,4 +1824,38 @@
     <string name="update_error_cannot_install">Cannot launch installer: %1$s</string>
     <string name="settings_dynamic_vpn_tether_bypass_title">Route tethering via system VPN</string>
     <string name="settings_dynamic_vpn_tether_bypass_summary">Automatically route tethered traffic through active system VPN when connected, falling back to sing-box proxy when disconnected</string>
+
+    <!-- Hurge engine and atpd supervisor -->
+    <string name="settings_honk_engine">honk Core</string>
+    <string name="settings_honk_dial_mode">Dial mode</string>
+    <string name="settings_honk_dial_mode_summary">Choose how honk resolves and dials destinations (ip, domain, domain+, domain++)</string>
+    <string name="settings_honk_wan_interface">WAN interface</string>
+    <string name="settings_honk_wan_interface_invalid">Enter a valid interface name without shell or control characters</string>
+    <string name="settings_honk_wan_interface_summary">Egress interface bound by honk; keep auto unless targeting a specific interface</string>
+    <string name="settings_honk_native_api_port">Native API port</string>
+    <string name="settings_honk_native_api_port_summary">Loopback REST/SSE port (127.0.0.1) used for runtime telemetry and hot reload</string>
+    <string name="settings_atpd_supervisor">Supervisor &amp; Google VPN</string>
+    <string name="settings_atpd_boot_script_summary">Install /data/adb/service.d/hurge_start.sh for boot startup</string>
+    <string name="settings_atpd_vpn_auto_mode">Google VPN auto-switch</string>
+    <string name="settings_atpd_vpn_auto_mode_summary">Automatically switch mode when system Google VPN connects or disconnects</string>
+    <string name="settings_atpd_vpn_target_mode">VPN active target mode</string>
+    <string name="settings_atpd_vpn_target_mode_summary">Mode applied while Google VPN is connected</string>
+    <string name="settings_atpd_vpn_fallback_mode">VPN fallback mode</string>
+    <string name="settings_atpd_vpn_fallback_mode_summary">Mode restored after Google VPN disconnects</string>
+    <string name="settings_atpd_vpn_bypass_routes">VPN bypass routes</string>
+    <string name="settings_atpd_vpn_bypass_routes_empty">No VPN bypass routes configured</string>
+    <string name="settings_atpd_vpn_bypass_routes_input">CIDR routes</string>
+    <string name="settings_atpd_vpn_bypass_routes_invalid">Enter a valid non-zero prefix IPv4 or IPv6 CIDR (e.g. 10.0.0.0/8)</string>
+    <string name="settings_atpd_vpn_bypass_routes_limit">At most %1$d bypass routes are supported</string>
+    <string name="settings_atpd_vpn_bypass_routes_none">None configured</string>
+    <string name="settings_atpd_vpn_bypass_routes_selected">{count} routes</string>
+    <string name="settings_atpd_vpn_bypass_routes_summary">CIDR ranges routed directly via atpd while Google VPN is active (max 16)</string>
+    <string name="settings_atpd_vpn_bypass_routes_too_long">Combined bypass route list exceeds atp.conf length limit</string>
+    <string name="settings_atpd_tcp_congestion">TCP congestion control</string>
+    <string name="settings_atpd_tcp_congestion_summary">Kernel TCP congestion algorithm managed by atpd (supports BBRv3)</string>
+    <string name="settings_atpd_tcp_congestion_auto">Auto</string>
+    <string name="settings_atpd_tcp_congestion_bbr3">BBRv3</string>
+    <string name="settings_atpd_tcp_congestion_bbr">BBR</string>
+    <string name="settings_atpd_tcp_congestion_cubic">CUBIC</string>
+    <string name="settings_atpd_tcp_congestion_off">Off</string>
 </resources>

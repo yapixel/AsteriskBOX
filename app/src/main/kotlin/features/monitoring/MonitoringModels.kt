@@ -3,9 +3,6 @@
 
 package features.monitoring
 
-import engine.singbox.runtime.SingBoxConnectionsState
-import engine.singbox.runtime.SingBoxTrafficSample
-import engine.singbox.runtime.connectionCounts
 import features.home.HomeProxyCountryFlow
 import features.monitoring.dns.DnsRecord
 import features.monitoring.resource.ProcessStatsSample

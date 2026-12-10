@@ -4,12 +4,8 @@
 package features.outbound
 
 import android.content.Context
-import engine.singbox.config.encodeSingBoxJson
-import engine.singbox.config.parseSingBoxJson
-import engine.singbox.plugin.PluginOutbounds
-import engine.singbox.plugin.withoutXrayVlessExtensions
-import engine.singbox.plugin.xrayOnlyVlessFeatures
-import features.resources.runtime.skipsBundledCoreConfigCheck
+import engine.network.encodeSingBoxJson
+import engine.network.parseSingBoxJson
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,11 +17,11 @@ internal fun interface SingBoxOutboundConfigFormatter {
     fun format(content: String): String
 }
 
-internal object LibboxSingBoxOutboundConfigFormatter : SingBoxOutboundConfigFormatter {
+internal object JsonSingBoxOutboundConfigFormatter : SingBoxOutboundConfigFormatter {
     override fun format(content: String): String = encodeSingBoxJson(parseSingBoxJson(content))
 }
 
-/** Keeps outbounds as written for a custom ROOT core, which may accept fields libbox rejects. */
+/** Keeps outbounds untouched when core-specific fields must pass through verbatim. */
 internal object PassthroughSingBoxOutboundConfigFormatter : SingBoxOutboundConfigFormatter {
     override fun format(content: String): String = content
 }
@@ -92,11 +88,10 @@ private val OutboundImportJson = Json { isLenient = true; allowTrailingComma = t
 private fun JsonElement.isPluginBackedOutbound(): Boolean {
     val outbound = this as? JsonObject ?: return false
     val type = (outbound["type"] as? JsonPrimitive)?.contentOrNull ?: return false
-    if (type == PluginOutbounds.vless.outboundType) {
+    if (type == "vless") {
         return outbound.xrayOnlyVlessFeatures().isNotEmpty() || outbound.withoutXrayVlessExtensions() != outbound
     }
-    // Other switchable protocols are core types too, so the core can format them.
-    return PluginOutbounds.pluginOnly.any { requirement -> requirement.outboundType == type }
+    return type in PluginOnlyOutboundTypes
 }
 
 internal fun String.declaresPluginOutbound(): Boolean {
@@ -110,9 +105,7 @@ internal fun String.declaresPluginOutbound(): Boolean {
     return outbounds.any(JsonElement::isPluginBackedOutbound)
 }
 
-internal fun Context.singBoxOutboundConfigFormatter(runMode: Int): SingBoxOutboundConfigFormatter =
-    if (skipsBundledCoreConfigCheck(runMode)) {
-        PassthroughSingBoxOutboundConfigFormatter
-    } else {
-        PluginAwareSingBoxOutboundConfigFormatter(LibboxSingBoxOutboundConfigFormatter)
-    }
+internal fun Context.singBoxOutboundConfigFormatter(
+    @Suppress("UNUSED_PARAMETER") runMode: Int,
+): SingBoxOutboundConfigFormatter =
+    PluginAwareSingBoxOutboundConfigFormatter(JsonSingBoxOutboundConfigFormatter)

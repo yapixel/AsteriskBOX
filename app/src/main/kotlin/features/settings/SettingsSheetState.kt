@@ -4,150 +4,58 @@
 package features.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import app.AppState
-import engine.singbox.DefaultEbpfSharedDataPlane
-import engine.singbox.DefaultEbpfDnsMode
-import features.settings.sheets.sanitizeIgnoredInterfaceSelectors
-import features.settings.sheets.sanitizeExternalInterfaces
-import features.settings.sheets.sanitizePrivateAddressCidrs
-import features.settings.sheets.sanitizeTunBypassRuleSetTags
-import features.settings.sheets.sanitizeTunSharedNetworkInterfaces
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import app.AppState
+import app.DefaultHonkNativeApiPort
+import app.DefaultHonkWanInterface
+import features.settings.sheets.sanitizeAtpdBypassRoutes
 
-internal class SettingsSheetState(
-    private val updateAppState: ((AppState) -> AppState) -> Unit,
-) {
+internal class SettingsSheetState {
     var showConnectionTestSettings by mutableStateOf(false)
     var connectionTestSettingsDraft by mutableStateOf(ConnectionTestSettingsDraft())
+
+    var showVpnBypassRoutes by mutableStateOf(false)
+    var vpnBypassRoutesDraft by mutableStateOf(emptyList<String>())
+
+    var showWanInterface by mutableStateOf(false)
+    var wanInterfaceDraft by mutableStateOf(DefaultHonkWanInterface)
+
+    var showNativeApiPort by mutableStateOf(false)
+    var nativeApiPortDraft by mutableStateOf(DefaultHonkNativeApiPort.toString())
+
+    var showNetworkQualityTest by mutableStateOf(false)
+    var showPersonalizationSettings by mutableStateOf(false)
 
     fun openConnectionTestSettings(appState: AppState) {
         connectionTestSettingsDraft = appState.toConnectionTestSettingsDraft()
         showConnectionTestSettings = true
     }
 
-    var showLocalProxySettings by mutableStateOf(false)
-    var localProxySettingsDraft by mutableStateOf(LocalProxySettingsDraft())
-
-    var showTunSettings by mutableStateOf(false)
-    var tunSettingsDraft by mutableStateOf(TunSettingsDraft())
-
-    var showSnifferSettings by mutableStateOf(false)
-    var snifferSettingsDraft by mutableStateOf(SnifferSettingsDraft())
-
-    var showExternalInterfaces by mutableStateOf(false)
-    var externalInterfacesDraft by mutableStateOf(emptyList<String>())
-
-    var showIgnoredInterfaces by mutableStateOf(false)
-    var ignoredInterfacesDraft by mutableStateOf(emptyList<String>())
-
-    var showServiceControl by mutableStateOf(false)
-    var serviceControlDraft by mutableStateOf(features.settings.servicecontrol.ServiceControlSettings())
-
-    var showPrivateAddresses by mutableStateOf(false)
-    var privateAddressCidrsDraft by mutableStateOf(emptyList<String>())
-
-    var showTunSharedNetwork by mutableStateOf(false)
-    var tunSharedNetworkInterfacesDraft by mutableStateOf(emptyList<String>())
-    var dynamicVpnTetheringBypassDraft by mutableStateOf(true)
-    var ebpfSharedDataPlaneDraft by mutableStateOf(DefaultEbpfSharedDataPlane)
-    var ebpfSharedDnsModeDraft by mutableStateOf(DefaultEbpfDnsMode)
-
-    var showTunBypassRuleSets by mutableStateOf(false)
-    var tunBypassRuleSetTagsDraft by mutableStateOf(emptyList<String>())
-    var ebpfLocalBypassPrivateAddressDraft by mutableStateOf(true)
-    var ebpfLocalBypassIpCidrDraft by mutableStateOf(emptyList<String>())
-    var ebpfLocalBypassPortDraft by mutableStateOf(emptyList<String>())
-
-    var showNetworkQualityTest by mutableStateOf(false)
-    var showEbpfEndpointConnectedBypass by mutableStateOf(false)
-    var ebpfEndpointConnectedBypassEnabledDraft by mutableStateOf(false)
-    var ebpfEndpointConnectedBypassIpCidrDraft by mutableStateOf(emptyList<String>())
-    var ebpfEndpointConnectedBypassPortDraft by mutableStateOf(emptyList<String>())
-
-    var showPersonalizationSettings by mutableStateOf(false)
-
-    fun openLocalProxySettings(appState: AppState) {
-        localProxySettingsDraft = appState.toLocalProxySettingsDraft()
-        showLocalProxySettings = true
+    fun openVpnBypassRoutes(appState: AppState) {
+        vpnBypassRoutesDraft = appState.atpdVpnBypassRoutes.sanitizeAtpdBypassRoutes()
+        showVpnBypassRoutes = true
     }
 
-    fun openTunSettings(appState: AppState) {
-        tunSettingsDraft = appState.toTunSettingsDraft()
-        showTunSettings = true
+    fun openWanInterface(appState: AppState) {
+        wanInterfaceDraft = appState.honkWanInterface.trim().ifEmpty { DefaultHonkWanInterface }
+        showWanInterface = true
     }
 
-    fun openSnifferSettings(appState: AppState) {
-        snifferSettingsDraft = appState.toSnifferSettingsDraft()
-        showSnifferSettings = true
-    }
-
-    fun openExternalInterfaces(appState: AppState) {
-        val sanitizedInterfaces = appState.externalInterfaces.sanitizeExternalInterfaces()
-        externalInterfacesDraft = sanitizedInterfaces
-        if (sanitizedInterfaces != appState.externalInterfaces) {
-            updateAppState { state -> state.copy(externalInterfaces = sanitizedInterfaces) }
-        }
-        showExternalInterfaces = true
-    }
-
-    fun openIgnoredInterfaces(appState: AppState) {
-        ignoredInterfacesDraft = appState.ignoredInterfaces.sanitizeIgnoredInterfaceSelectors()
-        showIgnoredInterfaces = true
-    }
-
-    fun openServiceControl(appState: AppState) {
-        serviceControlDraft = appState.serviceControl
-        showServiceControl = true
-    }
-
-    fun closeIgnoredInterfaces() {
-        showIgnoredInterfaces = false
-    }
-
-    fun openPrivateAddresses(appState: AppState) {
-        val sanitizedCidrs = appState.privateAddressCidrs.sanitizePrivateAddressCidrs()
-        privateAddressCidrsDraft = sanitizedCidrs
-        if (sanitizedCidrs != appState.privateAddressCidrs) {
-            updateAppState { state -> state.copy(privateAddressCidrs = sanitizedCidrs) }
-        }
-        showPrivateAddresses = true
-    }
-
-    fun openTunSharedNetwork(appState: AppState) {
-        ebpfSharedDataPlaneDraft = appState.ebpfSharedDataPlane
-        ebpfSharedDnsModeDraft = appState.ebpfSharedDnsMode
-        dynamicVpnTetheringBypassDraft = appState.dynamicVpnTetheringBypass
-        tunSharedNetworkInterfacesDraft =
-            appState.tunSharedNetworkInterfaces.sanitizeTunSharedNetworkInterfaces()
-        showTunSharedNetwork = true
-    }
-
-    fun openTunBypassRuleSets(appState: AppState) {
-        tunBypassRuleSetTagsDraft = sanitizeTunBypassRuleSetTags(appState.tunBypassRuleSetTags)
-        ebpfLocalBypassPrivateAddressDraft = appState.enableRootEbpfPrivateAddressBypass
-        ebpfLocalBypassIpCidrDraft = appState.ebpfLocalBypassIpCidr
-        ebpfLocalBypassPortDraft = appState.ebpfLocalBypassPort
-        showTunBypassRuleSets = true
+    fun openNativeApiPort(appState: AppState) {
+        val port = appState.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
+        nativeApiPortDraft = port.toString()
+        showNativeApiPort = true
     }
 
     fun openNetworkQualityTest() {
         showNetworkQualityTest = true
     }
-
-    fun openEbpfEndpointConnectedBypass(appState: AppState) {
-        ebpfEndpointConnectedBypassEnabledDraft = appState.ebpfEndpointConnectedBypassEnabled
-        ebpfEndpointConnectedBypassIpCidrDraft = appState.ebpfEndpointConnectedBypassIpCidr
-        ebpfEndpointConnectedBypassPortDraft = appState.ebpfEndpointConnectedBypassPort
-        showEbpfEndpointConnectedBypass = true
-    }
 }
 
 @Composable
-internal fun rememberSettingsSheetState(
-    updateAppState: ((AppState) -> AppState) -> Unit,
-): SettingsSheetState {
-    return remember(updateAppState) { SettingsSheetState(updateAppState) }
+internal fun rememberSettingsSheetState(): SettingsSheetState {
+    return remember { SettingsSheetState() }
 }

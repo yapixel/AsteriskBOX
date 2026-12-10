@@ -27,8 +27,8 @@ import app.managedInboundTags
 import app.managedRuleSetChoices
 import app.nextAvailableRouteRuleId
 import app.navigation.Route
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
+import engine.network.APP_GLOBAL_SELECTOR
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.resources.runtime.singBoxRuleSetFiles
@@ -144,7 +144,7 @@ internal fun RouteRuleEditorPage(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(context, candidateState)
+                    validateHurgeConfiguration(context, candidateState)
                 }
                 var committed = false
                 updateAppState { current ->

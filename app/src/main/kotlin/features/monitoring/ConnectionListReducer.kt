@@ -3,10 +3,6 @@
 
 package features.monitoring
 
-import engine.singbox.runtime.SingBoxConnection
-import engine.singbox.runtime.ConnectionRouteKind
-import engine.singbox.runtime.connectionCounts
-import engine.singbox.runtime.resolvedConnectionRoute
 import java.util.Locale
 
 internal enum class ConnectionSort {
@@ -71,9 +67,9 @@ internal fun reduceConnections(
 }
 
 internal fun deriveConnectionRates(
-    previous: engine.singbox.runtime.SingBoxConnectionsState?,
-    current: engine.singbox.runtime.SingBoxConnectionsState,
-): engine.singbox.runtime.SingBoxConnectionsState {
+    previous: SingBoxConnectionsState?,
+    current: SingBoxConnectionsState,
+): SingBoxConnectionsState {
     val elapsedMillis = current.updatedAtMillis - (previous?.updatedAtMillis ?: current.updatedAtMillis)
     if (previous == null || elapsedMillis <= 0L) return current
     val previousById = previous.connections.associateBy(SingBoxConnection::id)

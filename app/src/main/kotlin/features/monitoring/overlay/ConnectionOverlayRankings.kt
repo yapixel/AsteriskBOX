@@ -3,7 +3,7 @@
 
 package features.monitoring.overlay
 
-import engine.singbox.runtime.SingBoxConnection
+import features.monitoring.SingBoxConnection
 import features.monitoring.dns.DnsRecord
 import features.monitoring.totalRate
 import java.util.Locale

@@ -3,8 +3,8 @@
 
 package features.monitoring.connections
 
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
 
 internal fun connectionPolicyChainReferenceLabels(
     managedLabels: Map<String, String>,

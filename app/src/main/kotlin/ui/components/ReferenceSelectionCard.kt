@@ -16,9 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import engine.singbox.SingBoxSnifferProtocols
-import engine.singbox.config.APP_ROOT_INBOUND
-import engine.singbox.config.APP_TUN_INBOUND
+import app.SingBoxSnifferProtocols
+import engine.network.APP_ROOT_INBOUND
+import engine.network.APP_TUN_INBOUND
 import app.R
 
 @Composable

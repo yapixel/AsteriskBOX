@@ -35,7 +35,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalUriHandler
+import app.DefaultHonkNativeApiPort
+import app.DefaultHonkWanInterface
 import app.LocalAppServices
 import app.LocalAppStateStore
 import app.LocalIsWideScreen
@@ -43,30 +44,16 @@ import app.LocalNavigator
 import app.LocalUpdateAppState
 import app.ProjectInfo
 import app.R
-import features.updater.rememberAppUpdateState
+import app.SupportedAtpdTcpCongestionModes
 import app.collectAppState
-import app.managedRuleSetChoices
-import app.modes.RunModeEbpf
-import app.modes.RunModeTproxy
-import app.modes.RunModeTun
-import app.modes.isRootRunMode
 import app.navigation.Route
-import app.withPrunedManagedInboundReferences
+import app.normalizeAtpdTcpCongestion
+import app.normalizeHonkDialMode
+import app.normalizeHonkLogLevel
 import data.backup.AppBackupRestorePreview
 import engine.proxy.ProxyServiceResult
-import engine.proxy.withResolvedDynamicLocalProxyPort
-import features.resources.runtime.singBoxRuleSetFiles
-import features.settings.sheets.externalInterfacesSummary
-import features.settings.sheets.ebpfEndpointConnectedBypassSummary
-import features.settings.sheets.ignoredInterfacesSummary
-import features.settings.sheets.privateAddressCidrsSummary
-import features.settings.sheets.snifferSettingsSummary
-import features.settings.sheets.tunBypassRuleSetSummary
-import features.settings.sheets.tunSettingsSummary
-import features.settings.sheets.tunSharedNetworkInterfacesSummary
-import features.settings.usecase.RootBootScriptResult
-import features.settings.usecase.RootEbpfProbeResult
-import features.settings.usecase.SwitchRunModeResult
+import features.settings.sheets.vpnBypassRoutesSummary
+import features.updater.rememberAppUpdateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ui.KeyColors
@@ -76,10 +63,10 @@ import ui.components.AsteriskSearchTopAppBar
 import ui.layout.LocalAdaptiveWindow
 import ui.layout.pageContentPaddingWithCutout
 import ui.layout.pageHorizontalPadding
-import ui.layout.rememberPageGutter
 import ui.layout.pageListPadding
 import ui.layout.pageReadableWidth
 import ui.layout.pageScrollModifiers
+import ui.layout.rememberPageGutter
 
 private enum class SettingsBackupRestoreOperation {
     Exporting,
@@ -145,13 +132,8 @@ private fun SettingsContent(
     val isWideScreen = LocalIsWideScreen.current
     val updateAppState = LocalUpdateAppState.current
     val navigator = LocalNavigator.current
-    val uriHandler = LocalUriHandler.current
     val updateState = rememberAppUpdateState()
     val services = LocalAppServices.current
-    val latestAppState = rememberUpdatedState(appState)
-    val switchRunModeUseCase = services.switchRunModeUseCase
-    val rootBootScriptUseCase = services.rootBootScriptUseCase
-    val rootEbpfProbeUseCase = services.rootEbpfProbeUseCase
     val appBackupUseCase = services.appBackupUseCase
     val proxyServiceUseCase = services.proxyServiceUseCase
     val tipNotifier = services.tipNotifier
@@ -165,9 +147,7 @@ private fun SettingsContent(
         if (wideSearch) searchGridState.scrollToItem(0)
     }
     var showConfigPreview by remember { mutableStateOf(false) }
-    var runModeSwitchInProgress by rememberSaveable { mutableStateOf(false) }
     var rootBootScriptSwitchInProgress by rememberSaveable { mutableStateOf(false) }
-    var rootEbpfSwitchInProgress by rememberSaveable { mutableStateOf(false) }
     var backupRestoreOperation by remember {
         mutableStateOf<SettingsBackupRestoreOperation?>(null)
     }
@@ -179,7 +159,6 @@ private fun SettingsContent(
         outerPadding = outerPadding,
         isWideScreen = isWideScreen,
     )
-    // Section titles and search results already provide their own top spacing.
     val listPadding = pageListPadding(contentPadding, topExtra = 0.dp)
 
     val colorModeOptions = listOf(
@@ -196,16 +175,6 @@ private fun SettingsContent(
         stringResource(R.string.option_english),
         stringResource(R.string.option_simplified_chinese),
     )
-    val runModeItems = listOf(
-        RunModeEbpf to stringResource(R.string.settings_run_mode_ebpf),
-        RunModeTproxy to stringResource(R.string.settings_run_mode_tproxy),
-        RunModeTun to stringResource(R.string.settings_run_mode_tun),
-    )
-    val runModeOptions = runModeItems.map { item -> item.second }
-    val selectedRunModeIndex = runModeItems
-        .indexOfFirst { item -> item.first == appState.runMode }
-        .takeIf { index -> index >= 0 }
-        ?: 0
     val keyColorOptions = listOf(
         stringResource(R.string.theme_color_default),
         stringResource(R.string.theme_color_blue),
@@ -219,9 +188,6 @@ private fun SettingsContent(
     ).take(KeyColors.size + 1)
     val rootRequiredMessage = stringResource(R.string.settings_root_required)
     val rootBootScriptFailedMessage = stringResource(R.string.settings_root_boot_script_failed)
-    val serviceStoppedMessage = stringResource(R.string.proxy_service_stopped)
-    val serviceStartedMessage = stringResource(R.string.proxy_service_started)
-    val logLevelFailedMessage = stringResource(R.string.settings_log_level)
     val backupExportedMessage = stringResource(R.string.settings_backup_exported)
     val backupExportFailedMessage = stringResource(R.string.settings_backup_export_failed)
     val restoreReadFailedMessage = stringResource(R.string.settings_restore_read_failed)
@@ -238,12 +204,13 @@ private fun SettingsContent(
     }
     val backupRestoreExecutor = remember(
         proxyServiceUseCase,
-        rootBootScriptUseCase,
+        services.proxyEngine,
+        services.rootAccess,
         updateAppState,
     ) {
         SettingsBackupRestoreExecutor(
-            stopProxy = { runMode ->
-                when (val result = proxyServiceUseCase.shutdown(runMode)) {
+            stopProxy = {
+                when (val result = proxyServiceUseCase.stop()) {
                     is ProxyServiceResult.Success -> {
                         updateAppState { state -> state.copy(proxyRunning = false) }
                         SettingsBackupCleanupResult.Success
@@ -252,14 +219,19 @@ private fun SettingsContent(
                 }
             },
             uninstallRootBootScript = { finalizeRestore ->
-                when (
-                    val result = rootBootScriptUseCase.uninstallAndThen(
-                        afterUninstall = finalizeRestore,
-                    )
-                ) {
-                    RootBootScriptResult.Success -> SettingsBackupCleanupResult.Success
-                    RootBootScriptResult.RootUnavailable -> SettingsBackupCleanupResult.Unavailable
-                    is RootBootScriptResult.Failed -> SettingsBackupCleanupResult.Failed(result.error)
+                if (!services.rootAccess.hasRootAccess()) {
+                    SettingsBackupCleanupResult.Unavailable
+                } else {
+                    val removeResult = services.proxyEngine.removeBootScript()
+                    if (removeResult.isSuccess) {
+                        finalizeRestore()
+                        SettingsBackupCleanupResult.Success
+                    } else {
+                        SettingsBackupCleanupResult.Failed(
+                            removeResult.exceptionOrNull()
+                                ?: IllegalStateException("Failed to remove Hurge boot script"),
+                        )
+                    }
                 }
             },
             replaceState = { restoredState ->
@@ -277,91 +249,33 @@ private fun SettingsContent(
             },
         )
     }
-    val localProxySettingsSummary = localProxySettingsSummary(
-        runMode = appState.runMode,
-        port = appState.localProxyPort,
-        listenAllInterfaces = appState.localProxyListenAllInterfaces,
-        transparentProxyPort = appState.transparentProxyPort,
-    )
-    val tunBypassRuleSetChoices = remember(appState.customResourceFiles) {
-        appState.managedRuleSetChoices(
-            context.singBoxRuleSetFiles(appState.customResourceFiles).map { file -> file.name },
-        ).map { choice -> choice.tag to choice.remarks }
-    }
-    val tunBypassRuleSetsSummary = tunBypassRuleSetSummary(
-        selectedTags = appState.tunBypassRuleSetTags,
-        choices = tunBypassRuleSetChoices,
-        bypassPrivateAddress = appState.enableRootEbpfPrivateAddressBypass,
-        ipCidr = appState.ebpfLocalBypassIpCidr,
-        port = appState.ebpfLocalBypassPort,
-    )
-    val ebpfEndpointConnectedBypassSummary = ebpfEndpointConnectedBypassSummary(appState.ebpfEndpointConnectedBypassEnabled)
-    val externalInterfacesSummary = if (appState.runMode == RunModeEbpf || appState.runMode == RunModeTun) {
-        tunSharedNetworkInterfacesSummary(appState.tunSharedNetworkInterfaces)
-    } else {
-        externalInterfacesSummary(appState.externalInterfaces)
-    }
-    val ignoredInterfacesSummary = ignoredInterfacesSummary(appState.ignoredInterfaces)
-    val privateAddressCidrsSummary = privateAddressCidrsSummary(appState.privateAddressCidrs)
-    val snifferSummary = snifferSettingsSummary(
-        enableSniffer = appState.enableSniffer,
-        snifferProtocols = appState.snifferProtocols,
-        snifferTimeout = appState.snifferTimeout,
-    )
-    val tunSettingsSummary = tunSettingsSummary(
-        mtu = appState.tunMtu,
-        vpnDns = appState.tunVpnDns,
-        ipv4Cidr = appState.tunIpv4Cidr,
-        ipv6Cidr = appState.tunIpv6Cidr,
-        showVpnDns = false,
-    )
-    val ebpfLocalDataPlane = appState.ebpfLocalDataPlane
-    val ebpfLocalDnsMode = appState.ebpfLocalDnsMode
-    val sheetState = rememberSettingsSheetState(updateAppState)
+    val vpnBypassRoutesSummaryText = vpnBypassRoutesSummary(appState.atpdVpnBypassRoutes)
+    val normalizedCongestion = normalizeAtpdTcpCongestion(appState.atpdTcpCongestion)
+    val congestionIndex = SupportedAtpdTcpCongestionModes.indexOf(normalizedCongestion).coerceAtLeast(0)
+    val congestionLabel = tcpCongestionLabels().getOrElse(congestionIndex) { normalizedCongestion }
+    val resolvedWan = appState.honkWanInterface.trim().ifEmpty { DefaultHonkWanInterface }
+    val resolvedApiPort = appState.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
+    val sheetState = rememberSettingsSheetState()
     val nestedSearchEntries = settingsNestedSearchEntries(
-        showEbpfOptions = appState.runMode == RunModeEbpf,
-        showTunOptions = appState.runMode == RunModeTun,
-        useTunSharedNetwork = (appState.runMode == RunModeEbpf || appState.runMode == RunModeTun),
-        onOpenDns = {
-            navigator.push(Route.DnsManagement(openSettings = true))
-        },
-        onOpenSniffer = { sheetState.openSnifferSettings(appState) },
-        onOpenLocalProxy = { sheetState.openLocalProxySettings(appState) },
-        onOpenTun = { sheetState.openTunSettings(appState) },
-        onOpenExternalInterfaces = {
-            if (appState.runMode == RunModeEbpf || appState.runMode == RunModeTun) {
-                sheetState.openTunSharedNetwork(appState)
-            } else {
-                sheetState.openExternalInterfaces(appState)
-            }
-        },
-        onOpenServiceControl = { sheetState.openServiceControl(appState) },
-        onOpenIgnoredInterfaces = { sheetState.openIgnoredInterfaces(appState) },
-        onOpenPrivateAddresses = { sheetState.openPrivateAddresses(appState) },
+        onOpenDns = { navigator.push(Route.DnsManagement(openSettings = true)) },
+        onOpenWanInterface = { sheetState.openWanInterface(appState) },
+        onOpenNativeApiPort = { sheetState.openNativeApiPort(appState) },
+        onOpenVpnBypassRoutes = { sheetState.openVpnBypassRoutes(appState) },
     )
     val topLevelSearchItems = settingsTopLevelSearchItems(
-        showEbpfOptions = appState.runMode == RunModeEbpf,
-        showTunOptions = appState.runMode == RunModeTun,
-        ebpfLocalDataPlane = ebpfLocalDataPlane,
-        ebpfLocalDnsMode = ebpfLocalDnsMode,
-        enableLocalDns = appState.enableLocalDns,
-        useTunSharedNetwork = (appState.runMode == RunModeEbpf || appState.runMode == RunModeTun),
         colorModeOptions = colorModeOptions,
         keyColorOptions = keyColorOptions,
         chartStyleOptions = chartStyleOptions,
         languageOptions = languageOptions,
         languageMode = appState.languageMode,
-        coreLogLevel = appState.coreLogLevel,
-        runModeOptions = runModeOptions,
-        selectedRunModeIndex = selectedRunModeIndex,
-        snifferSummary = snifferSummary,
-        localProxySummary = localProxySettingsSummary,
-        tunSummary = tunSettingsSummary,
-        tunBypassRuleSetsSummary = tunBypassRuleSetsSummary,
-        ebpfEndpointConnectedBypassSummary = ebpfEndpointConnectedBypassSummary,
-        externalInterfacesSummary = externalInterfacesSummary,
-        ignoredInterfacesSummary = ignoredInterfacesSummary,
-        privateAddressesSummary = privateAddressCidrsSummary,
+        honkDialMode = normalizeHonkDialMode(appState.honkDialMode),
+        honkWanInterface = resolvedWan,
+        coreLogLevel = normalizeHonkLogLevel(appState.coreLogLevel),
+        honkNativeApiPort = resolvedApiPort,
+        atpdVpnTargetMode = appState.atpdVpnTargetMode,
+        atpdVpnFallbackMode = appState.atpdVpnFallbackMode,
+        vpnBypassRoutesSummary = vpnBypassRoutesSummaryText,
+        atpdTcpCongestionLabel = congestionLabel,
     )
     val searchMatchCount = if (searchQuery.isBlank()) {
         0
@@ -400,173 +314,61 @@ private fun SettingsContent(
         val sections = SettingsPageSections().apply {
             settingsSection("settings_core") {
                 SettingsCoreSection(
-                    snifferSettingsSummary = snifferSummary,
-                    coreLogLevel = appState.coreLogLevel,
                     onOpenDnsManagement = { navigator.push(Route.DnsManagement()) },
-                    onOpenSnifferSettings = { sheetState.openSnifferSettings(appState) },
                     onOpenOutbounds = { navigator.push(Route.OutboundList) },
-                    onOpenApps = { navigator.push(Route.ProxyAppList) },
                     onOpenResourceManagement = { navigator.push(Route.ResourceManagement) },
                     onOpenSelectors = { navigator.push(Route.SelectorManagement) },
                     onOpenEndpoints = { navigator.push(Route.EndpointList) },
                     onOpenRouting = { navigator.push(Route.RoutingManagement) },
                     onOpenConnectionTest = { sheetState.openConnectionTestSettings(appState) },
+                )
+            }
+            settingsSection("settings_honk") {
+                SettingsHonkSection(
+                    honkDialMode = appState.honkDialMode,
+                    honkWanInterface = resolvedWan,
+                    coreLogLevel = appState.coreLogLevel,
+                    honkNativeApiPort = resolvedApiPort,
+                    onHonkDialModeChange = { dialMode ->
+                        val normalized = normalizeHonkDialMode(dialMode)
+                        updateAppState { state -> state.copy(honkDialMode = normalized) }
+                    },
+                    onOpenWanInterface = { sheetState.openWanInterface(appState) },
                     onCoreLogLevelChange = { level ->
-                        if (level != appState.coreLogLevel) {
-                            val nextState = appState.copy(coreLogLevel = level)
-                            updateAppState { state -> state.copy(coreLogLevel = level) }
-                            scope.launch {
-                                services.singBoxRuntime.patchLogLevel(nextState)
-                                    .onFailure { error -> tipNotifier.showError(error, logLevelFailedMessage) }
-                            }
+                        val normalized = normalizeHonkLogLevel(level)
+                        if (normalized != appState.coreLogLevel) {
+                            updateAppState { state -> state.copy(coreLogLevel = normalized) }
                         }
                     },
+                    onOpenNativeApiPort = { sheetState.openNativeApiPort(appState) },
                 )
             }
-            settingsSection("settings_run_mode") {
-                SettingsAdvancedSection(
-                    enableBroadcastControl = appState.enableBroadcastControl,
-                    enableIpv6 = appState.enableIpv6,
-                    enableIpv6Prefer = appState.enableIpv6Prefer,
-                    onOpenPlugins = { navigator.push(Route.Plugins) },
-                    onOpenConfigOverrideScript = { navigator.push(Route.ConfigOverrideScript) },
-                    runModeOptions = runModeOptions,
-                    selectedRunModeIndex = selectedRunModeIndex,
-                    onEnableBroadcastControlChange = { enabled ->
-                        updateAppState { state -> state.copy(enableBroadcastControl = enabled) }
-                    },
-                    onEnableIpv6Change = { enabled ->
-                        updateAppState { state -> state.copy(enableIpv6 = enabled) }
-                    },
-                    onEnableIpv6PreferChange = { enabled ->
-                        updateAppState { state -> state.copy(enableIpv6Prefer = enabled) }
-                    },
-                    onRunModeChange = { index ->
-                        val targetRunMode = runModeItems.getOrNull(index)?.first ?: RunModeEbpf
-                        if (targetRunMode != appState.runMode && !runModeSwitchInProgress) {
-                            runModeSwitchInProgress = true
-                            val stateSnapshot = appState
-                            val switchJob = services.appScope.launch {
-                                when (val result = switchRunModeUseCase.switchRunMode(stateSnapshot, targetRunMode)) {
-                                    is SwitchRunModeResult.Success -> {
-                                        updateAppState { state ->
-                                            state.copy(
-                                                runMode = result.runMode,
-                                                proxyRunning = result.proxyRunning,
-                                                enableRootBootScript = state.enableRootBootScript && result.runMode.isRootRunMode(),
-                                            ).withPrunedManagedInboundReferences()
-                                        }
-                                        if (stateSnapshot.proxyRunning) {
-                                            val newState = stateSnapshot.copy(
-                                                runMode = result.runMode,
-                                                proxyRunning = false,
-                                            ).withPrunedManagedInboundReferences()
-                                            services.appScope.launch {
-                                                val startResult = proxyServiceUseCase.restart(newState)
-                                                when (startResult) {
-                                                    is ProxyServiceResult.Success -> {
-                                                        updateAppState { state ->
-                                                            state.copy(
-                                                                proxyRunning = startResult.proxyRunning,
-                                                                localProxyPort = startResult.appState?.localProxyPort ?: state.localProxyPort,
-                                                                singBoxControlPort = startResult.appState?.singBoxControlPort ?: state.singBoxControlPort,
-                                                            )
-                                                        }
-                                                        tipNotifier.show(serviceStartedMessage)
-                                                    }
-                                                    is ProxyServiceResult.Failed -> {
-                                                        updateAppState { state -> state.copy(proxyRunning = false) }
-                                                        tipNotifier.showError(startResult.error, serviceStartedMessage)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    is SwitchRunModeResult.RootUnavailable -> {
-                                        updateAppState { state -> state.copy(proxyRunning = result.proxyRunning) }
-                                        tipNotifier.show(rootRequiredMessage)
-                                    }
-
-                                    is SwitchRunModeResult.StopFailed -> {
-                                        tipNotifier.showError(result.error, serviceStoppedMessage)
-                                    }
-                                }
-                            }
-                            scope.launch {
-                                try {
-                                    switchJob.join()
-                                } finally {
-                                    runModeSwitchInProgress = false
-                                }
-                            }
-                        }
-                    },
-                )
-            }
-            settingsSection("settings_proxy") {
-                SettingsProxyModeSections(
-                    runMode = appState.runMode,
-                    localProxySettingsSummary = localProxySettingsSummary,
-                    ebpfLocalDataPlane = ebpfLocalDataPlane,
-                    ebpfLocalDnsMode = ebpfLocalDnsMode,
-                    enableLocalDns = appState.enableLocalDns,
-                    tunSettingsSummary = tunSettingsSummary,
+            settingsSection("settings_supervisor") {
+                SettingsSupervisorSection(
                     enableRootBootScript = appState.enableRootBootScript,
-                    enableRootEbpfRules = appState.enableRootEbpfRules,
-                    enableRootEbpfDirectCidrBypass = appState.enableRootEbpfDirectCidrBypass,
-                    enableRootEbpfPrivateAddressBypass = appState.enableRootEbpfPrivateAddressBypass,
-                    tunBypassRuleSetsSummary = tunBypassRuleSetsSummary,
-                    ebpfEndpointConnectedBypassSummary = ebpfEndpointConnectedBypassSummary,
-                    enableIpv6 = appState.enableIpv6,
-                    enableRootIpv6Disabler = appState.enableRootIpv6Disabler,
-                    enableTrafficStatsNotification = appState.enableTrafficStatsNotification,
-                    externalInterfacesSummary = externalInterfacesSummary,
-                    ignoredInterfacesSummary = ignoredInterfacesSummary,
-                    privateAddressCidrsSummary = privateAddressCidrsSummary,
-                    onOpenLocalProxySettings = { sheetState.openLocalProxySettings(appState) },
-                    onEbpfLocalDataPlaneChange = { value ->
-                        updateAppState { state ->
-                            if (value == "cgroup") {
-                                state.copy(
-                                    ebpfLocalDataPlane = value,
-                                    ebpfEndpointConnectedBypassEnabled = false,
-                                )
-                            } else {
-                                state.copy(ebpfLocalDataPlane = value)
-                            }
-                        }
-                    },
-                    onEbpfLocalDnsModeChange = { value ->
-                        updateAppState { state -> state.copy(ebpfLocalDnsMode = value) }
-                    },
-                    onOpenTunSettings = { sheetState.openTunSettings(appState) },
+                    atpdVpnAutoMode = appState.atpdVpnAutoMode,
+                    atpdVpnTargetMode = appState.atpdVpnTargetMode,
+                    atpdVpnFallbackMode = appState.atpdVpnFallbackMode,
+                    vpnBypassRoutesSummary = vpnBypassRoutesSummaryText,
+                    atpdTcpCongestion = appState.atpdTcpCongestion,
                     onEnableRootBootScriptChange = { enabled ->
                         if (!rootBootScriptSwitchInProgress) {
                             rootBootScriptSwitchInProgress = true
-                            val stateSnapshot = appState
-                            val bootScriptState = if (enabled) {
-                                stateSnapshot.withResolvedDynamicLocalProxyPort()
-                            } else {
-                                stateSnapshot
-                            }
+                            val stateSnapshot = appState.copy(enableRootBootScript = enabled)
                             val bootScriptJob = services.appScope.launch {
-                                when (val result = rootBootScriptUseCase.setEnabled(bootScriptState, enabled)) {
-                                    RootBootScriptResult.Success -> {
-                                        updateAppState { state ->
-                                            state.copy(
-                                                enableRootBootScript = enabled,
-                                                localProxyPort = bootScriptState.localProxyPort,
-                                            )
-                                        }
-                                    }
-
-                                    RootBootScriptResult.RootUnavailable -> {
-                                        tipNotifier.show(rootRequiredMessage)
-                                    }
-
-                                    is RootBootScriptResult.Failed -> {
-                                        tipNotifier.showError(result.error, rootBootScriptFailedMessage)
-                                    }
+                                if (!services.rootAccess.hasRootAccess()) {
+                                    tipNotifier.show(rootRequiredMessage)
+                                    return@launch
+                                }
+                                val result = if (enabled) {
+                                    services.proxyEngine.syncBootScript(stateSnapshot)
+                                } else {
+                                    services.proxyEngine.removeBootScript()
+                                }
+                                result.onSuccess {
+                                    updateAppState { state -> state.copy(enableRootBootScript = enabled) }
+                                }.onFailure { error ->
+                                    tipNotifier.showError(error, rootBootScriptFailedMessage)
                                 }
                             }
                             scope.launch {
@@ -578,62 +380,36 @@ private fun SettingsContent(
                             }
                         }
                     },
-                    onEnableRootEbpfRulesChange = { enabled ->
-                        if (!enabled) {
-                            updateAppState { state -> state.copy(enableRootEbpfRules = false) }
-                            return@SettingsProxyModeSections
-                        }
-                        if (!rootEbpfSwitchInProgress) {
-                            rootEbpfSwitchInProgress = true
-                            val stateSnapshot = appState
-                            val probeJob = services.appScope.launch {
-                                when (rootEbpfProbeUseCase.probe(stateSnapshot)) {
-                                    is RootEbpfProbeResult.Success -> {
-                                        updateAppState { state -> state.copy(enableRootEbpfRules = true) }
-                                    }
-
-                                    RootEbpfProbeResult.RootUnavailable -> {
-                                        tipNotifier.show(rootRequiredMessage)
-                                    }
-                                }
-                            }
-                            scope.launch {
-                                try {
-                                    probeJob.join()
-                                } finally {
-                                    rootEbpfSwitchInProgress = false
-                                }
-                            }
-                        }
+                    onAtpdVpnAutoModeChange = { enabled ->
+                        updateAppState { state -> state.copy(atpdVpnAutoMode = enabled) }
                     },
-                    onEnableRootEbpfDirectCidrBypassChange = { enabled ->
-                        updateAppState { state -> state.copy(enableRootEbpfDirectCidrBypass = enabled) }
+                    onAtpdVpnTargetModeChange = { mode ->
+                        updateAppState { state -> state.copy(atpdVpnTargetMode = mode) }
                     },
-                    onEnableRootEbpfPrivateAddressBypassChange = { enabled ->
-                        updateAppState { state -> state.copy(enableRootEbpfPrivateAddressBypass = enabled) }
+                    onAtpdVpnFallbackModeChange = { mode ->
+                        updateAppState { state -> state.copy(atpdVpnFallbackMode = mode) }
                     },
-                    onOpenTunBypassRuleSets = {
-                        sheetState.openTunBypassRuleSets(appState)
+                    onOpenVpnBypassRoutes = { sheetState.openVpnBypassRoutes(appState) },
+                    onAtpdTcpCongestionChange = { mode ->
+                        val normalized = normalizeAtpdTcpCongestion(mode)
+                        updateAppState { state -> state.copy(atpdTcpCongestion = normalized) }
                     },
-                    onOpenEbpfEndpointConnectedBypass = {
-                        sheetState.openEbpfEndpointConnectedBypass(appState)
+                )
+            }
+            settingsSection("settings_run_mode") {
+                SettingsAdvancedSection(
+                    enableBroadcastControl = appState.enableBroadcastControl,
+                    enableIpv6 = appState.enableIpv6,
+                    enableIpv6Prefer = appState.enableIpv6Prefer,
+                    onEnableBroadcastControlChange = { enabled ->
+                        updateAppState { state -> state.copy(enableBroadcastControl = enabled) }
                     },
-                    onEnableRootIpv6DisablerChange = { enabled ->
-                        updateAppState { state -> state.copy(enableRootIpv6Disabler = enabled) }
+                    onEnableIpv6Change = { enabled ->
+                        updateAppState { state -> state.copy(enableIpv6 = enabled) }
                     },
-                    onEnableTrafficStatsNotificationChange = { enabled ->
-                        updateAppState { state -> state.copy(enableTrafficStatsNotification = enabled) }
+                    onEnableIpv6PreferChange = { enabled ->
+                        updateAppState { state -> state.copy(enableIpv6Prefer = enabled) }
                     },
-                    onOpenExternalInterfaces = {
-                        if (appState.runMode == RunModeEbpf || appState.runMode == RunModeTun) {
-                            sheetState.openTunSharedNetwork(appState)
-                        } else {
-                            sheetState.openExternalInterfaces(appState)
-                        }
-                    },
-                    onOpenServiceControl = { sheetState.openServiceControl(appState) },
-                    onOpenIgnoredInterfaces = { sheetState.openIgnoredInterfaces(appState) },
-                    onOpenPrivateAddresses = { sheetState.openPrivateAddresses(appState) },
                 )
             }
             settingsSection("settings_privacy") {
@@ -760,7 +536,6 @@ private fun SettingsContent(
         SettingsBottomSheetsHost(
             appState = appState,
             sheetState = sheetState,
-            tunBypassRuleSetChoices = tunBypassRuleSetChoices,
             colorModeOptions = colorModeOptions,
             keyColorOptions = keyColorOptions,
             chartStyleOptions = chartStyleOptions,

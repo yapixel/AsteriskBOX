@@ -7,7 +7,6 @@ import android.content.ClipData
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,12 +30,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,28 +45,25 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.LocalAppServices
 import app.LocalAppStateStore
+import app.R
 import app.collectAppState
-import engine.singbox.runtime.delayTestLeaf
-import app.managedReferenceRemarks
-import app.outboundSelectionTag
-import engine.singbox.config.APP_GLOBAL_SELECTOR
+import engine.honk.runtime.HonkDatapathDiagnostics
 import features.monitoring.MonitoringIntent
 import features.monitoring.MonitoringScaffold
 import features.monitoring.MonitoringSectionCard
 import features.monitoring.MonitoringValueRow
 import features.monitoring.ObserveMonitoring
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.launch
-import app.R
+import ui.icons.AsteriskIcons as Icons
 import ui.layout.LocalAdaptiveWindow
 import ui.layout.rememberPageGutter
-import java.util.UUID
-import java.util.Locale
-import ui.icons.AsteriskIcons as Icons
 
 @Composable
 internal fun NetworkMonitorPage(padding: PaddingValues) {
@@ -78,55 +72,19 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
     val monitoring by services.monitoring.state.collectAsState()
     val network = monitoring.network
     val appState by LocalAppStateStore.current.collectAppState()
-    val runtime by services.singBoxRuntime.state.collectAsState()
-    val rootGeneration by services.proxyEngine.rootStatusWatchGeneration.collectAsState()
-    val globalGroupLabel = stringResource(R.string.routing_global)
-    val groupLabels = remember(appState) { appState.managedReferenceRemarks() }
-    val groups = remember(runtime.proxies.groups, groupLabels, globalGroupLabel) {
-        runtime.proxies.groups.filterNot { it.hidden }.map { group ->
-            val label = groupLabels[group.name]
-                ?: globalGroupLabel.takeIf { group.name == APP_GLOBAL_SELECTOR }
-                ?: group.displayName
-            ProxyIpProbeTarget(group.name, label)
-        }
-    }
-    val serviceEpoch = runtime.serviceStartedAtMillis
-    val sessionKey = listOf(
-        appState.runMode, appState.proxyRunning, runtime.running, runtime.control, rootGeneration, serviceEpoch,
-    )
-    var bundledCore by remember(sessionKey) { mutableStateOf(false) }
-    LaunchedEffect(sessionKey) {
-        bundledCore = appState.proxyRunning && runtime.running && services.singBoxRuntime.usesBundledCore(appState.runMode)
-    }
-    val showGroupPicker = bundledCore && groups.isNotEmpty()
-    var selectedGroup by remember(sessionKey) { mutableStateOf<String?>(null) }
-    val target = if (showGroupPicker) groups.firstOrNull { it.tag == selectedGroup } else null
-    val selectedOutbound = runtime.proxies.groups.firstOrNull { it.name == target?.tag }?.now
-    val selectedNode = target?.let { runtime.proxies.delayTestLeaf(it.tag) }?.let(appState::outboundSelectionTag)
-    val strategyProbe = remember(sessionKey, target?.tag, selectedOutbound, selectedNode, runtime.proxySelectionRevision) {
-        ProxyIpProbeState()
-    }
-    DisposableEffect(strategyProbe) {
-        onDispose { strategyProbe.cancel() }
-    }
+    val runtimeStatus by services.honkRuntime.status.collectAsState()
+    val datapathDiagnostics by services.honkRuntime.datapathDiagnostics.collectAsState()
+    val statusGeneration by services.proxyEngine.statusWatchGeneration.collectAsState()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val pageSessionId = rememberSaveable { UUID.randomUUID().toString() }
     val copiedMessage = stringResource(R.string.common_copied)
     ObserveMonitoring(MonitoringIntent.Network, pageSessionId)
 
-    fun refreshStrategy(family: AddressFamily? = null) {
-        val tag = target?.tag ?: return
-        strategyProbe.startEntry(scope, family) {
-            val node = selectedNode ?: return@startEntry emptyList()
-            val hosts = services.singBoxRuntime.proxyEntryHosts(node)
-            services.monitoring.probeProxyEntry(hosts, family)
+    LaunchedEffect(appState.proxyRunning, runtimeStatus.coreRunning, runtimeStatus.apiReady, statusGeneration) {
+        if (appState.proxyRunning && runtimeStatus.coreRunning && runtimeStatus.apiReady) {
+            services.honkRuntime.refreshDatapathDiagnostics(detail = "full")
         }
-        strategyProbe.start(scope, tag, family) { request -> services.singBoxRuntime.probeProxyIp(appState, request) }
-    }
-
-    LaunchedEffect(strategyProbe) {
-        refreshStrategy()
     }
 
     fun copy(label: String, value: String) {
@@ -137,14 +95,19 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
         }
     }
 
-    val refreshing = if (target == null) network.publicProbe.refreshing else strategyProbe.refreshing
+    val refreshing = network.publicProbe.refreshing
     MonitoringScaffold(
         title = stringResource(R.string.monitor_network_title),
         outerPadding = padding,
         actions = {
             IconButton(
                 onClick = {
-                    if (target == null) services.monitoring.refreshNetworkStatus() else refreshStrategy()
+                    services.monitoring.refreshNetworkStatus()
+                    if (appState.proxyRunning && runtimeStatus.coreRunning) {
+                        scope.launch {
+                            services.honkRuntime.refreshDatapathDiagnostics(detail = "full")
+                        }
+                    }
                 },
                 enabled = !refreshing,
             ) {
@@ -169,52 +132,22 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
         ) {
             item("public") {
                 MonitoringSectionCard(stringResource(R.string.monitor_network_public), NetworkContentModifier) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (showGroupPicker) {
-                            ProxyIpProbeTargetPicker(groups, target) { next ->
-                                if (next?.tag != target?.tag) {
-                                    strategyProbe.cancel()
-                                    selectedGroup = next?.tag
-                                    if (next == null) services.monitoring.refreshPublicNetworkProbe()
-                                }
-                            }
-                        }
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val sideBySide = LocalAdaptiveWindow.current.supportsWideContent &&
-                                target == null && maxWidth >= 620.dp * LocalDensity.current.fontScale
-                            PublicAddressFamilyLayout(sideBySide) { family, cardModifier ->
-                                val isIpv4 = family == AddressFamily.Ipv4
-                                val general = target?.let { strategyProbe.measurement(family, ProbeTarget.General) }
-                                val cloudflare = target?.let { strategyProbe.measurement(family, ProbeTarget.Cloudflare) }
-                                val entryRefreshing = family in strategyProbe.entryRefreshingFamilies
-                                val familyRefreshing = if (target == null) {
-                                    family in network.publicProbe.refreshingFamilies
-                                } else {
-                                    entryRefreshing || general?.refreshing == true || cloudflare?.refreshing == true
-                                }
-                                key(strategyProbe, family) {
-                                    Box(cardModifier) {
-                                        PublicAddressFamilyCard(
-                                            family = family,
-                                            results = AddressFamilyProbeResults(
-                                                general = general?.displayResult()
-                                                    ?: if (isIpv4) network.publicProbe.ipv4 else network.publicProbe.ipv6,
-                                                cloudflare = cloudflare?.displayResult()
-                                                    ?: if (isIpv4) network.publicProbe.cloudflareIpv4 else network.publicProbe.cloudflareIpv6,
-                                                entries = target?.let { strategyProbe.entry(family).orEmpty() },
-                                            ),
-                                            entryRefreshing = entryRefreshing,
-                                            refreshing = familyRefreshing,
-                                            retryEnabled = if (target == null) !network.publicProbe.refreshing
-                                                else strategyProbe.entryRefreshingFamilies.isEmpty(),
-                                            onCopy = ::copy,
-                                            onRetry = {
-                                                if (target == null) services.monitoring.refreshPublicNetworkProbe(family)
-                                                else refreshStrategy(family)
-                                            },
-                                        )
-                                    }
-                                }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val sideBySide = LocalAdaptiveWindow.current.supportsWideContent &&
+                            maxWidth >= 620.dp * LocalDensity.current.fontScale
+                        PublicAddressFamilyLayout(sideBySide) { family, cardModifier ->
+                            val isIpv4 = family == AddressFamily.Ipv4
+                            val familyRefreshing = family in network.publicProbe.refreshingFamilies
+                            Box(cardModifier) {
+                                PublicAddressFamilyCard(
+                                    family = family,
+                                    generalResult = if (isIpv4) network.publicProbe.ipv4 else network.publicProbe.ipv6,
+                                    cloudflareResult = if (isIpv4) network.publicProbe.cloudflareIpv4 else network.publicProbe.cloudflareIpv6,
+                                    refreshing = familyRefreshing,
+                                    retryEnabled = !network.publicProbe.refreshing,
+                                    onCopy = ::copy,
+                                    onRetry = { services.monitoring.refreshPublicNetworkProbe(family) },
+                                )
                             }
                         }
                     }
@@ -251,6 +184,17 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
                     }
                 }
             }
+            item("datapath") {
+                DatapathDiagnosticsCard(
+                    running = appState.proxyRunning && runtimeStatus.coreRunning,
+                    diagnostics = datapathDiagnostics,
+                    onRefresh = {
+                        scope.launch {
+                            services.honkRuntime.refreshDatapathDiagnostics(detail = "full")
+                        }
+                    },
+                )
+            }
             item("privacy") {
                 MonitoringSectionCard(stringResource(R.string.monitor_network_privacy), NetworkContentModifier) {
                     Text(
@@ -268,12 +212,81 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
 }
 
 @Composable
+private fun DatapathDiagnosticsCard(
+    running: Boolean,
+    diagnostics: HonkDatapathDiagnostics?,
+    onRefresh: () -> Unit,
+) {
+    MonitoringSectionCard(stringResource(R.string.monitor_network_datapath), NetworkContentModifier) {
+        if (!running) {
+            Text(
+                text = stringResource(R.string.monitor_service_not_enabled),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (diagnostics == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.monitor_network_datapath_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onRefresh) {
+                    Text(stringResource(R.string.common_retry))
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MonitoringValueRow(
+                    label = stringResource(R.string.monitor_network_datapath_kind),
+                    value = diagnostics.kind.ifBlank { "ebpf" },
+                )
+                MonitoringValueRow(
+                    label = stringResource(R.string.monitor_network_datapath_state),
+                    value = diagnostics.state.ifBlank { "—" },
+                )
+                diagnostics.routingGenerationId?.takeIf { it.isNotBlank() }?.let { generationId ->
+                    MonitoringValueRow(
+                        label = stringResource(R.string.monitor_network_datapath_generation),
+                        value = generationId,
+                    )
+                }
+                val admissionText = when {
+                    diagnostics.admissionPressure == true -> "pressure"
+                    diagnostics.retireActive == true -> "retiring"
+                    diagnostics.admissionEnabled == true -> "enabled"
+                    diagnostics.admissionEnabled == false -> "disabled"
+                    else -> "—"
+                }
+                MonitoringValueRow(
+                    label = stringResource(R.string.monitor_network_datapath_admission),
+                    value = admissionText,
+                )
+                val degradationsText = if (diagnostics.degradations.isEmpty()) {
+                    stringResource(R.string.monitor_network_datapath_healthy)
+                } else {
+                    diagnostics.degradations.joinToString("; ") { item ->
+                        item.message.ifBlank { item.code.ifBlank { item.component } }
+                    }
+                }
+                MonitoringValueRow(
+                    label = stringResource(R.string.monitor_network_datapath_degradations),
+                    value = degradationsText,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PublicAddressFamilyLayout(
     sideBySide: Boolean,
     content: @Composable (AddressFamily, Modifier) -> Unit,
 ) {
-    // A proxy target card uses BoxWithConstraints. Use layouts that measure
-    // it directly instead of asking for the intrinsic size of a weighted child.
     if (sideBySide) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -296,26 +309,19 @@ private fun NetworkRefreshIndicator() {
     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
 }
 
-@Composable
-private fun ProxyIpProbeState.Measurement.displayResult(): PublicAddressProbeResult = result.copy(
-    errorMessage = message?.let { stringResource(it) }.orEmpty(),
-)
-
-private data class AddressFamilyProbeResults(
+private data class AddressFamilyPairResults(
     val general: PublicAddressProbeResult,
     val cloudflare: PublicAddressProbeResult,
-    val entries: List<PublicAddressProbeResult>?,
 ) {
     val hasRetryableError: Boolean
-        get() = general.hasRetryableError || cloudflare.hasRetryableError ||
-            entries?.any { it.hasRetryableError } == true
+        get() = general.hasRetryableError || cloudflare.hasRetryableError
 }
 
 @Composable
 private fun PublicAddressFamilyCard(
     family: AddressFamily,
-    results: AddressFamilyProbeResults,
-    entryRefreshing: Boolean,
+    generalResult: PublicAddressProbeResult,
+    cloudflareResult: PublicAddressProbeResult,
     refreshing: Boolean,
     retryEnabled: Boolean,
     onCopy: (String, String) -> Unit,
@@ -324,15 +330,12 @@ private fun PublicAddressFamilyCard(
     val familyLabel = stringResource(
         if (family == AddressFamily.Ipv4) R.string.common_ipv4 else R.string.common_ipv6
     )
-    // Keep the full card steady until all requests for this family finish.
+    val results = AddressFamilyPairResults(general = generalResult, cloudflare = cloudflareResult)
     var settledResults by remember { mutableStateOf(results) }
     if (!refreshing) SideEffect { settledResults = results }
     val retrying = refreshing && settledResults.hasRetryableError
     val displayed = if (retrying) settledResults else results
-    val (generalResult, cloudflareResult, entryResults) = displayed
-    val waitingForEntry = entryRefreshing && !retrying
     Card(
-        // Nested inside MonitoringSectionCard, so it stays one step below it.
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         shape = MaterialTheme.shapes.large,
     ) {
@@ -351,7 +354,6 @@ private fun PublicAddressFamilyCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (displayed.hasRetryableError) {
-                    // Keep the retry button's touch target without changing the title row height.
                     Box(
                         modifier = Modifier.matchParentSize()
                             .wrapContentSize(Alignment.CenterEnd, unbounded = true),
@@ -369,51 +371,12 @@ private fun PublicAddressFamilyCard(
                 }
             }
 
-            if (entryResults == null) {
-                PublicAddressSection(
-                    title = stringResource(R.string.monitor_network_probe_general),
-                    result = generalResult,
-                    family = family,
-                    onCopy = { onCopy(familyLabel, it) },
-                )
-            } else {
-                val entries = entryResults.ifEmpty {
-                    listOfNotNull(generalResult.takeIf { !waitingForEntry && it.address.isNotBlank() })
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val sideBySide = !LocalAdaptiveWindow.current.supportsWideContent ||
-                        maxWidth >= 540.dp * LocalDensity.current.fontScale
-                    FlowRow(
-                        maxItemsInEachRow = if (sideBySide) 2 else 1,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ProbeSectionTitle(stringResource(R.string.monitor_network_probe_entry))
-                            if (entries.isEmpty()) {
-                                Text(
-                                    text = if (waitingForEntry) "—" else stringResource(R.string.monitor_network_probe_entry_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            entries.forEach { entry ->
-                                PublicAddressValues(entry, family) { onCopy(familyLabel, it) }
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ProbeSectionTitle(stringResource(R.string.monitor_network_probe_exit))
-                            PublicAddressValues(generalResult, family) { onCopy(familyLabel, it) }
-                        }
-                    }
-                }
-            }
+            PublicAddressSection(
+                title = stringResource(R.string.monitor_network_probe_general),
+                result = displayed.general,
+                family = family,
+                onCopy = { onCopy(familyLabel, it) },
+            )
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -421,7 +384,7 @@ private fun PublicAddressFamilyCard(
             )
             PublicAddressSection(
                 title = stringResource(R.string.monitor_network_probe_cloudflare),
-                result = cloudflareResult,
+                result = displayed.cloudflare,
                 family = family,
                 onCopy = { onCopy(familyLabel, it) },
             )

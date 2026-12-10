@@ -62,12 +62,14 @@ fun App(
             userSpaces = userSpaces,
         )
     }
-    val resourceFileUseCase = remember(appContext, resourceFilePicker, rootAccess, stateStore) {
+    val honkRuntime = application.honkRuntime
+    val resourceFileUseCase = remember(appContext, resourceFilePicker, rootAccess, stateStore, honkRuntime) {
         ResourceFileUseCase(
             context = appContext,
             resourceFilePicker = resourceFilePicker,
             currentAppState = { stateStore.state.value },
             rootShell = rootAccess,
+            honkRuntime = { honkRuntime },
         )
     }
     val appBackupUseCase = remember(appContext, backupFilePicker, backupFileCreator) {
@@ -84,7 +86,6 @@ fun App(
         remember(application) { application.outboundSubscriptionUpdater }
     val atpdPublisher = application.atpdPublisher
     val atpdSupervisor = application.atpdSupervisor
-    val honkRuntime = application.honkRuntime
     val outboundPingRuntime = remember(application) { application.outboundPingRuntime }
     val outboundRepository = remember(application) { application.outboundRepository }
     val outboundListProjectionCache = remember(application) { application.outboundListProjectionCache }

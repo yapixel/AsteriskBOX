@@ -17,10 +17,16 @@ import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import features.proxy.app.model.ProxyAppIconRequest
 import androidx.core.graphics.createBitmap
+
+@Immutable
+data class ProxyAppIconRequest(
+    val packageName: String,
+    val sizePx: Int,
+)
 
 internal class AndroidAppIconFetcher(
     context: Context,

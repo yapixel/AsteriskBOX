@@ -5,7 +5,7 @@ package features.endpoint
 
 import app.SupportedSingBoxEndpointTypes
 import app.managedEndpointTag
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

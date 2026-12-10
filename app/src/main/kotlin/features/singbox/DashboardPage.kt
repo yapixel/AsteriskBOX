@@ -70,17 +70,20 @@ import app.LocalNavigator
 import app.LocalUpdateAppState
 import app.R
 import app.collectAppState
+import app.honkModeName
 import app.modes.SingBoxModeDirect
 import app.modes.SingBoxModeGlobal
 import app.modes.SingBoxModeRule
 import app.navigation.MainDestination
 import app.navigation.Navigator
 import app.navigation.Route as AppRoute
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.runtime.SingBoxProxiesState
-import engine.singbox.runtime.SingBoxTrafficSample
-import engine.singbox.runtime.SingBoxTrafficState
+import app.normalizeAtpdTcpCongestion
+import engine.atpd.AtpdRuntimeStatus
+import engine.honk.runtime.HonkGroupSummary
+import engine.honk.runtime.HonkTrafficPoint
+import engine.honk.runtime.HonkTrafficSummary
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.APP_GLOBAL_SELECTOR
 import features.home.HomeModeRuntimeAction
 import features.home.HomeNetworkActivityState
 import features.home.HomeUnavailableValue
@@ -94,9 +97,12 @@ import features.home.HomeSystemVpnMode
 import features.home.LocalHomeSystemVpnState
 import features.monitoring.MonitoringIntent
 import features.monitoring.ObserveMonitoring
+import features.monitoring.SingBoxTrafficSample
+import features.monitoring.SingBoxTrafficState
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -117,24 +123,45 @@ private data class HomeTrafficPresentation(
 
 private data class HomeActiveOutboundPresentation(
     val running: Boolean,
-    val proxies: SingBoxProxiesState,
+    val groups: List<HonkGroupSummary>,
 )
 
-private fun AppServices.homeTrafficPresentationSnapshot(): HomeTrafficPresentation {
-    val runtimeState = singBoxRuntime.state.value
-    return HomeTrafficPresentation(
-        traffic = runtimeState.traffic,
-        samples = singBoxRuntime.trafficHistorySnapshot(HomeNetworkHistoryLimit),
+private fun buildHomeTrafficPresentation(
+    status: AtpdRuntimeStatus,
+    summary: HonkTrafficSummary?,
+    history: List<HonkTrafficPoint>,
+): HomeTrafficPresentation {
+    val connected = status.coreRunning && summary != null
+    val traffic = SingBoxTrafficState(
+        latest = SingBoxTrafficSample(
+            up = summary?.rates?.uploadBytesPerSecondLong ?: 0L,
+            down = summary?.rates?.downloadBytesPerSecondLong ?: 0L,
+        ),
+        totalUp = summary?.bytes?.uploadLong ?: status.uplinkTotal,
+        totalDown = summary?.bytes?.downloadLong ?: status.downlinkTotal,
+        connected = connected,
     )
+    val samples = history.takeLast(HomeNetworkHistoryLimit).map { point ->
+        SingBoxTrafficSample(
+            up = point.uploadBytesPerSecondLong,
+            down = point.downloadBytesPerSecondLong,
+        )
+    }
+    return HomeTrafficPresentation(traffic = traffic, samples = samples)
 }
 
-private fun AppServices.homeActiveOutboundSnapshot(): HomeActiveOutboundPresentation {
-    val runtimeState = singBoxRuntime.state.value
-    return HomeActiveOutboundPresentation(
-        running = runtimeState.running,
-        proxies = runtimeState.proxies,
+private fun AppServices.homeTrafficPresentationSnapshot(): HomeTrafficPresentation =
+    buildHomeTrafficPresentation(
+        status = honkRuntime.status.value,
+        summary = honkRuntime.trafficStats.value,
+        history = honkRuntime.trafficHistory.value,
     )
-}
+
+private fun AppServices.homeActiveOutboundSnapshot(): HomeActiveOutboundPresentation =
+    HomeActiveOutboundPresentation(
+        running = honkRuntime.status.value.coreRunning,
+        groups = honkRuntime.groups.value,
+    )
 
 private fun AppServices.homeMonitoringOverviewSnapshot() =
     buildHomeMonitoringOverviewState(monitoring.state.value)
@@ -175,22 +202,22 @@ fun SingBoxDashboardPage(
     val appState by LocalAppStateStore.current.collectAppState()
     val updateAppState = LocalUpdateAppState.current
     val services = LocalAppServices.current
-    val trafficPresentation by remember(services.singBoxRuntime) {
-        services.singBoxRuntime.state
-            .map { state -> state.traffic }
-            .distinctUntilChanged()
-            .map { traffic ->
-                HomeTrafficPresentation(
-                    traffic = traffic,
-                    samples = services.singBoxRuntime.trafficHistorySnapshot(HomeNetworkHistoryLimit),
-                )
-            }
-            .distinctUntilChanged()
+    val trafficPresentation by remember(services.honkRuntime) {
+        combine(
+            services.honkRuntime.status,
+            services.honkRuntime.trafficStats,
+            services.honkRuntime.trafficHistory,
+        ) { status, summary, history ->
+            buildHomeTrafficPresentation(status, summary, history)
+        }.distinctUntilChanged()
     }.collectAsState(initial = services.homeTrafficPresentationSnapshot())
-    val activeOutboundPresentation by remember(services.singBoxRuntime) {
-        services.singBoxRuntime.state
-            .map { state -> HomeActiveOutboundPresentation(running = state.running, proxies = state.proxies) }
-            .distinctUntilChanged()
+    val activeOutboundPresentation by remember(services.honkRuntime) {
+        combine(
+            services.honkRuntime.status.map { it.coreRunning }.distinctUntilChanged(),
+            services.honkRuntime.groups,
+        ) { running, groups ->
+            HomeActiveOutboundPresentation(running = running, groups = groups)
+        }.distinctUntilChanged()
     }.collectAsState(initial = services.homeActiveOutboundSnapshot())
     val monitoringOverviewState by remember(services.monitoring) {
         services.monitoring.state
@@ -208,24 +235,22 @@ fun SingBoxDashboardPage(
     val controllerState = remember(appState.proxyRunning, appState.runMode, appState.singBoxMode) {
         buildHomeControllerState(appState)
     }
-    val offlineProxiesState = remember(appState, activeOutboundPresentation.running) {
-        if (activeOutboundPresentation.running) null else buildOfflineSingBoxProxiesState(appState)
+    val proxiesState = remember(appState, activeOutboundPresentation) {
+        buildHurgeProxiesState(
+            appState = appState,
+            liveGroups = if (activeOutboundPresentation.running) activeOutboundPresentation.groups else emptyList(),
+        )
     }
     val activeNodeTag = remember(
         appState.singBoxMode,
         appState.selectorSelections,
-        activeOutboundPresentation,
-        offlineProxiesState,
+        proxiesState,
     ) {
         if (appState.singBoxMode == SingBoxModeDirect) {
             null
         } else {
-            val live = if (activeOutboundPresentation.running) {
-                activeSingBoxNodeTag(activeOutboundPresentation.proxies)
-            } else {
-                offlineProxiesState?.let(::activeSingBoxNodeTag)
-            }
-            live ?: appState.selectorSelections[APP_GLOBAL_SELECTOR]?.takeIf { tag -> tag.isNotBlank() }
+            activeSingBoxNodeTag(proxiesState)
+                ?: appState.selectorSelections[APP_GLOBAL_SELECTOR]?.takeIf { tag -> tag.isNotBlank() }
         }
     }
     val activeNodeLabel = when {
@@ -241,8 +266,7 @@ fun SingBoxDashboardPage(
     val activeNodeProtocol = remember(
         appState.singBoxMode,
         activeNodeTag,
-        activeOutboundPresentation,
-        offlineProxiesState,
+        proxiesState,
     ) {
         if (
             appState.singBoxMode == SingBoxModeDirect ||
@@ -252,10 +276,9 @@ fun SingBoxDashboardPage(
         ) {
             null
         } else {
-            val liveType = activeOutboundPresentation.proxies.nodeByName[activeNodeTag]?.type
-            val rawType = liveType?.takeIf { it.isNotBlank() }
-                ?: offlineProxiesState?.nodeByName?.get(activeNodeTag)?.type
-            rawType?.takeIf { it.isNotBlank() }?.displaySingBoxProtocolName()
+            proxiesState.nodeByName[activeNodeTag]?.type
+                ?.takeIf { it.isNotBlank() }
+                ?.displaySingBoxProtocolName()
         }
     }
     val exitLocationLabel = remember(
@@ -307,7 +330,7 @@ fun SingBoxDashboardPage(
                     val failure = when (modeChange.runtimeAction) {
                         HomeModeRuntimeAction.None -> null
                         HomeModeRuntimeAction.PatchRuntime ->
-                            services.singBoxRuntime.patchMode(modeChange.runtimeAppState).exceptionOrNull()
+                            services.honkRuntime.setMode(modeChange.runtimeAppState.honkModeName()).exceptionOrNull()
                     }
                     failure?.let { error ->
                         if (modeChange.persistSelection) {
@@ -547,7 +570,10 @@ fun SingBoxDashboardPage(
                                 HomeInfoStrip(
                                     resourceText = homeResourceSummary(monitoringOverviewState),
                                     runModeText = runModeLabel(controllerState.runMode),
-                                    runModeDetail = runModeDataPlane(controllerState.runMode, appState.ebpfLocalDataPlane),
+                                    runModeDetail = runModeDataPlane(
+                                        controllerState.runMode,
+                                        "${appState.honkDialMode} · ${normalizeAtpdTcpCongestion(appState.atpdTcpCongestion)}",
+                                    ),
                                     onResourceClick = { navigator.push(AppRoute.ResourceMonitor) },
                                     onRunModeClick = { navigator.push(AppRoute.NetworkMonitor) },
                                     modifier = Modifier

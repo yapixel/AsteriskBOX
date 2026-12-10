@@ -10,9 +10,8 @@ import features.subscription.toSubscriptionRequestUrl
 
 import features.subscription.resolveSubscriptionRequestHeaders
 import app.SubscriptionInfo
-import engine.singbox.config.SingBoxConfigChecker
-import engine.singbox.config.encodeSingBoxJson
-import engine.singbox.config.parseSingBoxJson
+import engine.network.encodeSingBoxJson
+import engine.network.parseSingBoxJson
 import features.outbound.MihomoProviderRequest
 import features.outbound.containsMihomoProviders
 import features.importing.MaxImportErrorPreviewBytes
@@ -138,9 +137,7 @@ internal class AndroidSubscriptionPreparer(
                 onStage(SubscriptionSyncStage.Verifying)
                 stage = SubscriptionSyncStage.Verifying
                 decryptedContent = withContext(Dispatchers.Default) {
-                    val normalized = encodeSingBoxJson(parseSingBoxJson(decryptedContent))
-                    SingBoxConfigChecker.check(normalized)
-                    normalized
+                    encodeSingBoxJson(parseSingBoxJson(decryptedContent))
                 }
             }
 

@@ -3,8 +3,6 @@
 
 package features.dns
 
-import engine.singbox.config.DnsConfigurationServerTypes
-
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +64,7 @@ import app.selectableDetourOutbounds
 import app.selectableDnsEndpoints
 import app.selectablePreferredByDnsServers
 import app.withPrunedDnsEvaluationReferences
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.resources.runtime.singBoxRuleSetFiles
@@ -172,7 +170,7 @@ internal fun DnsManagementPage(
                     candidateState = candidateState,
                     validate = { candidate ->
                         withContext(Dispatchers.IO) {
-                            validateSingBoxRuntimeConfiguration(context, candidate)
+                            validateHurgeConfiguration(context, candidate)
                         }
                     },
                     commit = { expected, next ->
@@ -301,8 +299,6 @@ internal fun DnsManagementPage(
             ),
             endpointChoicesByServerType = mapOf(
                 "tailscale" to selectableDnsEndpoints(appState, "tailscale"),
-                "openconnect" to selectableDnsEndpoints(appState, "openconnect"),
-                "openvpn" to selectableDnsEndpoints(appState, "openvpn"),
             ),
             onDraftChange = { dnsSettingsDraft = it },
             onDismissRequest = { showDnsSettings = false },
@@ -314,7 +310,7 @@ internal fun DnsManagementPage(
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                validateSingBoxRuntimeConfiguration(context, candidateState)
+                                validateHurgeConfiguration(context, candidateState)
                             }
                             var committed = false
                             updateAppState { current ->

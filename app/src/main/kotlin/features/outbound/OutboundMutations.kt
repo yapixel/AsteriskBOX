@@ -7,7 +7,7 @@ import app.AppState
 import app.OutboundState
 import app.managedOutboundTag
 import app.withReplacedManagedTag
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

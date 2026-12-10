@@ -28,8 +28,7 @@ import app.managedRuleSetChoices
 import app.navigation.Route
 import app.nextAvailableDnsRuleId
 import app.selectablePreferredByDnsServers
-import engine.singbox.config.sanitized
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.resources.runtime.singBoxRuleSetFiles
@@ -179,7 +178,7 @@ internal fun DnsRuleEditorPage(
                     candidateState = candidateState,
                     validate = { candidate ->
                         withContext(Dispatchers.IO) {
-                            validateSingBoxRuntimeConfiguration(context, candidate)
+                            validateHurgeConfiguration(context, candidate)
                         }
                     },
                     commit = { expected, next ->

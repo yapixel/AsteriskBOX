@@ -20,7 +20,7 @@ import app.LocalNavigator
 import app.LocalUpdateAppState
 import app.SingBoxSelectorState
 import app.collectAppState
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import kotlinx.coroutines.CancellationException
@@ -73,7 +73,7 @@ internal fun SelectorEditorPage(
             try {
                 val candidateState = baseState.withSavedSelector(draft)
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(context, candidateState)
+                    validateHurgeConfiguration(context, candidateState)
                 }
                 var committed = false
                 updateAppState { current ->

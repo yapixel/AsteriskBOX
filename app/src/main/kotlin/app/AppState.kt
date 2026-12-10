@@ -16,16 +16,6 @@ import app.modes.SingBoxModeRule
 import app.modes.SingBoxProxyGroupLayoutTabs
 import app.modes.SingBoxProxyLayoutAuto
 import app.modes.SingBoxProxySortDefault
-import engine.singbox.DefaultSingBoxDnsCacheCapacity
-import engine.singbox.DefaultSingBoxDnsFinal
-import engine.singbox.DefaultSingBoxDnsRules
-import engine.singbox.DefaultSingBoxDnsServers
-import engine.singbox.DefaultSingBoxDnsTimeout
-import engine.singbox.DefaultSingBoxLogLevel
-import engine.singbox.DefaultSingBoxRouteDefaultDomainResolver
-import engine.singbox.DefaultSingBoxRouteRules
-import engine.singbox.DefaultSingBoxSnifferProtocols
-import engine.singbox.DefaultSingBoxSnifferTimeout
 import features.resources.ResourceFileSourceDefault
 import features.settings.DefaultConnectionTestConcurrent
 import features.settings.DefaultConnectionTestIgnoreHandshakeTime

@@ -95,10 +95,10 @@ import app.collectAppState
 import app.selectableManagedOutbounds
 import app.selectorRegexMemberTags
 import app.withRemovedManagedOutboundTags
-import engine.singbox.SingBoxUnsigned16Max
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
-import engine.singbox.isSingBoxDurationNotGreaterThan
+import engine.honk.config.validateHurgeConfiguration
+import engine.network.APP_DIRECT_OUTBOUND
+import engine.network.SingBoxUnsigned16Max
+import engine.network.isSingBoxDurationNotGreaterThan
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.singbox.displaySingBoxProtocolName
@@ -219,7 +219,7 @@ internal fun SelectorManagementPage(padding: PaddingValues) {
                     selectors = appState.selectors.filterNot { item -> item.id == selector.id },
                 ).withRemovedManagedOutboundTags(setOf(selector.tag))
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(context, candidateState)
+                    validateHurgeConfiguration(context, candidateState)
                 }
                 var committed = false
                 updateAppState { state ->

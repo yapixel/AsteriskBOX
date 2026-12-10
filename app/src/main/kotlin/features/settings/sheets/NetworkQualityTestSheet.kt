@@ -47,6 +47,8 @@ import app.LocalAppStateStore
 import app.R
 import app.selectableManagedOutbounds
 import app.visibleManagedReference
+import features.singbox.activeSingBoxNodeTag
+import features.singbox.buildHurgeProxiesState
 import ui.components.AsteriskDropdownAnchor
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.localizedLabel
@@ -76,7 +78,16 @@ internal fun NetworkQualityTestSheet(
     val scope = rememberCoroutineScope()
     val stateStore = LocalAppStateStore.current
     val appState by stateStore.state.collectAsState()
-    val runtimeState by services.singBoxRuntime.state.collectAsState()
+    val runtimeStatus by services.honkRuntime.status.collectAsState()
+    val liveGroups by services.honkRuntime.groups.collectAsState()
+    val activeNodeTags = remember(appState, runtimeStatus.coreRunning, liveGroups) {
+        if (!runtimeStatus.coreRunning) {
+            emptyList()
+        } else {
+            val tag = activeSingBoxNodeTag(buildHurgeProxiesState(appState, liveGroups))
+            listOfNotNull(tag)
+        }
+    }
     val outboundLabels = selectableManagedOutbounds(appState).associate { choice ->
         choice.tag to choice.localizedLabel()
     }
@@ -135,7 +146,7 @@ internal fun NetworkQualityTestSheet(
                     OutboundCard(
                         proxyRunning = appState.proxyRunning,
                         selectedTag = controller.outboundTag,
-                        outboundTags = runtimeState.proxies.nodeByName.keys.toList(),
+                        outboundTags = activeNodeTags,
                         outboundLabels = outboundLabels,
                         enabled = !controller.running,
                         onSelect = { controller.outboundTag = it },
@@ -151,9 +162,6 @@ internal fun NetworkQualityTestSheet(
                 running = controller.running,
                 onStart = {
                     controller.start(
-                        proxyRunning = appState.proxyRunning,
-                        appState = appState,
-                        runtimeRepository = services.singBoxRuntime,
                         snackbarMessage = snackbarDoneMessage,
                         tipNotifier = services.tipNotifier,
                         scope = scope,

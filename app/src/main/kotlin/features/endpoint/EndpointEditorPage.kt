@@ -46,7 +46,7 @@ import app.LocalUpdateAppState
 import app.SupportedSingBoxEndpointTypes
 import app.collectAppState
 import app.selectableDetourOutbounds
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
+import engine.honk.config.validateHurgeConfiguration
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.outbound.EditorSectionCard
@@ -188,7 +188,7 @@ internal fun EndpointEditorPage(
                     )
                 }
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(context, candidateState)
+                    validateHurgeConfiguration(context, candidateState)
                 }
                 var committed = false
                 updateAppState { state ->

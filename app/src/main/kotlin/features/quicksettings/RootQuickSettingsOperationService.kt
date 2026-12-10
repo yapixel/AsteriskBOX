@@ -93,7 +93,7 @@ internal class RootQuickSettingsOperationService : Service() {
             val app = application as AsteriskApplication
             val stateStore = app.stateStore
             val runMode = stateStore.state.value.runMode
-            when (val result = ProxyServiceUseCase(app.proxyEngine).stop(runMode)) {
+            when (val result = ProxyServiceUseCase(app.proxyEngine).stop()) {
                 is ProxyServiceResult.Success -> stateStore.update { state ->
                     if (state.runMode == runMode) state.copy(proxyRunning = result.proxyRunning) else state
                 }

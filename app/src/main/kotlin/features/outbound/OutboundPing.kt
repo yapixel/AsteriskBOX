@@ -4,7 +4,7 @@
 package features.outbound
 
 import app.OutboundState
-import engine.singbox.config.SingBoxJson
+import engine.network.SingBoxJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
