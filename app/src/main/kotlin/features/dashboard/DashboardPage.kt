@@ -784,11 +784,7 @@ private fun DashboardCards(
                     val down = formatHomeCompactBytes(networkActivityState.accumulatedDownloadBytes)
                     val up = formatHomeCompactBytes(networkActivityState.accumulatedUploadBytes)
                     val breakdown = if (down != null && up != null) {
-                        stringResource(
-                            R.string.monitor_rate_pair,
-                            "${up.number} ${up.unit}",
-                            "${down.number} ${down.unit}",
-                        )
+                        "↑${up.number}${up.unit} ↓${down.number}${down.unit}"
                     } else {
                         null
                     }
