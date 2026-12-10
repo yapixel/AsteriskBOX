@@ -1,0 +1,12 @@
+[submodule "radar-ui"]
+	path = radar-ui
+	url = https://github.com/yapixel/midori-radar-ui.git
+	branch = main
+[submodule "third_party/atpd"]
+	path = third_party/atpd
+	url = https://github.com/atpd-project/atpd.git
+	branch = main
+[submodule "third_party/honk"]
+	path = third_party/honk
+	url = https://github.com/atpd-project/honk.git
+	branch = android

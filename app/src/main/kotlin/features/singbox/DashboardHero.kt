@@ -14,7 +14,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,9 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,22 +56,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -120,7 +112,8 @@ import features.home.homeServiceUptimeParts
 import features.home.nextHomeSparklineScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.launch
+import midori.radar.ui.MidoriRadarField
+import midori.radar.ui.rememberMidoriRadarState
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
 import ui.theme.LocalReduceMotion
@@ -129,9 +122,6 @@ import utils.toReadableBytes
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.log10
-import kotlin.math.pow
-import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -363,401 +353,44 @@ internal fun HomePowerHero(
     val buttonRadius = buttonDiameter / 2
 
     val busy = serviceControl.serviceOperationInProgress
-    val activeGlow by animateFloatAsState(
-        targetValue = if (running) 1f else if (busy) 0.72f else 0f,
-        animationSpec = tween(HeroStateTransitionMillis, easing = FastOutSlowInEasing),
-        label = "heroActiveGlow",
-    )
-    // Smooth logarithmic traffic intensity (0..1) so active transfers subtly energize the radar sweep and ripples
-    // without ever feeling jumpy or frantic. When VPN endpoint bypass is active, the radar settles into a calm sentry.
     val endpointBypassActive = systemVpnMode == HomeSystemVpnMode.EndpointBypass
-    val targetTrafficIntensity = if (running && !endpointBypassActive && throughputBytesPerSec > 0L) {
-        (log10(1.0 + throughputBytesPerSec.toDouble() / 1024.0) / 4.2).toFloat().coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val trafficIntensity by animateFloatAsState(
-        targetValue = targetTrafficIntensity,
-        animationSpec = tween(1400, easing = FastOutSlowInEasing),
-        label = "heroTrafficIntensity",
-    )
-    val targetAmp = if (reduceMotion) 0f else if (busy) 1.35f else if (running && endpointBypassActive) 0.78f else if (running) 1f else 0f
-    val amp by animateFloatAsState(
-        targetValue = targetAmp,
-        animationSpec = tween(HeroStateTransitionMillis, easing = FastOutSlowInEasing),
-        label = "ringAmp",
-    )
-
-    var phase by remember { mutableFloatStateOf(0f) }
     var zoneCenter by remember { mutableStateOf(Offset.Unspecified) }
-    // Calm 3.4 s sweep at idle smoothly livens up to ~2.2 s under heavy throughput; serene 4.4 s sentry when bypassed.
-    val idleCycleSeconds = if (endpointBypassActive) 4.4f else 3.4f - 1.2f * trafficIntensity
-    val speed = animateFloatAsState(
-        targetValue = if (busy) 1f / 1.0f else 1f / idleCycleSeconds,
-        animationSpec = tween(700, easing = FastOutSlowInEasing),
-        label = "ringSpeed",
+    val radarState = rememberMidoriRadarState(
+        running = running,
+        busy = busy,
+        reduceMotion = reduceMotion,
+        throughputBytesPerSec = throughputBytesPerSec,
+        isVpnBypass = endpointBypassActive,
     )
-    val currentRunning by rememberUpdatedState(running)
-    val currentReduceMotion by rememberUpdatedState(reduceMotion)
-    val currentBusy by rememberUpdatedState(busy)
-    val animating by remember {
-        derivedStateOf { !currentReduceMotion && (currentRunning || currentBusy || amp > 0.001f) }
+    val blipTint = when (systemVpnMode) {
+        HomeSystemVpnMode.EndpointBypass -> if (!darkTheme) Color(0xFFCCFBF1) else Color(0xFF7CE8E6)
+        HomeSystemVpnMode.VpnExit -> if (!darkTheme) Color(0xFFDBEAFE) else Color(0xFF93C5FD)
+        HomeSystemVpnMode.VpnUpstream -> if (!darkTheme) Color(0xFFEDE9FE) else Color(0xFFC4B5FD)
+        HomeSystemVpnMode.None -> if (!darkTheme) Color(0xFFD8FFF0) else Color(0xFF9DF7D2)
     }
 
-    LaunchedEffect(animating) {
-        if (!animating) return@LaunchedEffect
-        var lastNanos: Long? = null
-        while (true) {
-            withFrameNanos { frameTimeNanos ->
-                val prev = lastNanos
-                lastNanos = frameTimeNanos
-                if (prev != null) {
-                    val dt = ((frameTimeNanos - prev) / 1_000_000_000.0f).coerceAtMost(0.05f)
-                    phase = (phase + dt * speed.value) % 1f
-                }
-            }
-        }
-    }
+    Box(modifier = modifier) {
+        MidoriRadarField(
+            running = running,
+            centerOffset = zoneCenter,
+            buttonRadius = buttonRadius,
+            busy = busy,
+            darkTheme = darkTheme,
+            reduceMotion = reduceMotion,
+            isWidePane = isWidePane,
+            throughputBytesPerSec = throughputBytesPerSec,
+            activeConnectionCount = activeConnectionCount,
+            isVpnBypass = endpointBypassActive,
+            radarDimFraction = radarDimFraction,
+            blipTint = blipTint,
+            state = radarState,
+            modifier = Modifier.matchParentSize(),
+        )
 
-    val burst = remember { Animatable(0f) }
-    val tapWave = remember { Animatable(1f) }
-    // Launch a subtle lock-in expansion pulse when the service transitions from stopped to running.
-    var previousRunning by remember { mutableStateOf(running) }
-    LaunchedEffect(running) {
-        if (running && !previousRunning && !currentReduceMotion) {
-            launch {
-                burst.snapTo(0.85f)
-                burst.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = 320f))
-            }
-            launch {
-                tapWave.snapTo(0f)
-                tapWave.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
-            }
-        }
-        previousRunning = running
-    }
-
-    // Monumental, unboxed radar field combining expansive Surge-like concentric rings with precision radar scanner
-    // sweep, reactive 24-tick orbital compass dial, counter-rotating tracking arcs, and outward sonar waves.
-    Column(
-        modifier = modifier.drawBehind {
-            val centerOffset = zoneCenter
-            if (centerOffset.isUnspecified) return@drawBehind
-            val buttonRadiusPx = buttonRadius.toPx()
-
-            // Expansive, unboxed radii rising gracefully behind the top HUD and dipping behind the lower glass bar;
-            // in wide split-pane mode the outer horizon feathers out cleanly within the 24 dp column gutter.
-            val outerRadius = if (isWidePane) {
-                minOf(buttonRadiusPx * 4.70f, size.width * 0.54f + 22.dp.toPx())
-            } else {
-                minOf(buttonRadiusPx * 4.90f, size.width * 0.63f)
-            }.coerceAtLeast(buttonRadiusPx * 2.4f)
-            val midRadius = minOf(buttonRadiusPx * 2.88f, outerRadius * 0.63f)
-                .coerceAtLeast(buttonRadiusPx * 1.72f)
-            val innerRadius = minOf(buttonRadiusPx * 1.56f, midRadius * 0.68f)
-                .coerceAtLeast(buttonRadiusPx * 1.25f)
-
-            val glowPresence = (0.48f + 0.52f * activeGlow) * (1f - radarDimFraction * 0.62f)
-            val radarPresence = minOf(1f, amp) * (1f - radarDimFraction * 0.62f)
-            val coreStartRadius = 12.dp.toPx()
-
-            // 1. Soft atmospheric ambient bloom behind the radar core.
-            val bloomAlpha = (if (!darkTheme) 0.18f else 0.12f) * (0.30f + 0.70f * activeGlow)
-            if (bloomAlpha > 0.002f) {
-                val bloomRadius = outerRadius * 1.04f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.00f to Color.White.copy(alpha = bloomAlpha),
-                        0.48f to Color.White.copy(alpha = bloomAlpha * 0.34f),
-                        1.00f to Color.Transparent,
-                        center = centerOffset,
-                        radius = bloomRadius,
-                    ),
-                    radius = bloomRadius,
-                    center = centerOffset,
-                )
-            }
-
-            // 2. Three distinct yet silky concentric breathing radar shells (outer -> mid -> inner).
-            val wOuter = 0.5f - 0.5f * cos(2.0 * PI * (phase - 0.30f)).toFloat()
-            val rOuter = outerRadius * (1f + amp * 0.028f * wOuter + burst.value * 0.014f)
-            val outerAlphaMul = (1f - amp * 0.18f * wOuter).coerceIn(0f, 1f) * glowPresence
-            val outerInnerAlpha = (if (!darkTheme) 0.060f else 0.036f) * outerAlphaMul
-            val outerEdgeAlpha = (if (!darkTheme) 0.165f else 0.100f) * outerAlphaMul
-            if (rOuter > 0f && outerEdgeAlpha > 0.001f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.00f to Color.White.copy(alpha = outerInnerAlpha),
-                        0.60f to Color.White.copy(alpha = outerEdgeAlpha * 0.65f),
-                        0.88f to Color.White.copy(alpha = outerEdgeAlpha),
-                        0.96f to Color.White.copy(alpha = outerEdgeAlpha * 0.35f),
-                        1.00f to Color.Transparent,
-                        center = centerOffset,
-                        radius = rOuter,
-                    ),
-                    radius = rOuter,
-                    center = centerOffset,
-                )
-            }
-
-            val wMid = 0.5f - 0.5f * cos(2.0 * PI * (phase - 0.15f)).toFloat()
-            val rMid = midRadius * (1f + amp * 0.024f * wMid + burst.value * 0.024f)
-            val midAlphaMul = (1f - amp * 0.20f * wMid).coerceIn(0f, 1f) * glowPresence
-            val midInnerAlpha = (if (!darkTheme) 0.078f else 0.048f) * midAlphaMul
-            val midEdgeAlpha = (if (!darkTheme) 0.195f else 0.118f) * midAlphaMul
-            if (rMid > 0f && midEdgeAlpha > 0.001f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.00f to Color.White.copy(alpha = midInnerAlpha),
-                        0.65f to Color.White.copy(alpha = midEdgeAlpha * 0.72f),
-                        0.97f to Color.White.copy(alpha = midEdgeAlpha),
-                        1.00f to Color.Transparent,
-                        center = centerOffset,
-                        radius = rMid,
-                    ),
-                    radius = rMid,
-                    center = centerOffset,
-                )
-            }
-
-            val wInner = 0.5f - 0.5f * cos(2.0 * PI * phase).toFloat()
-            val rInner = innerRadius * (1f + amp * 0.018f * wInner + burst.value * 0.032f)
-            val innerAlphaMul = (1f - amp * 0.18f * wInner).coerceIn(0f, 1f) * glowPresence
-            val innerCoreAlpha = (if (!darkTheme) 0.105f else 0.068f) * innerAlphaMul * 0.74f
-            val innerEdgeAlpha = (if (!darkTheme) 0.235f else 0.150f) * innerAlphaMul
-            if (rInner > 0f && innerEdgeAlpha > 0.001f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.00f to Color.White.copy(alpha = innerCoreAlpha),
-                        0.68f to Color.White.copy(alpha = innerEdgeAlpha * 0.72f),
-                        0.96f to Color.White.copy(alpha = innerEdgeAlpha),
-                        1.00f to Color.Transparent,
-                        center = centerOffset,
-                        radius = rInner,
-                    ),
-                    radius = rInner,
-                    center = centerOffset,
-                )
-            }
-
-            // 3. Conical radar scanner sweep inside the outer track, paired with a HUD-yielding orbital track
-            // that softly parts behind the 12 o'clock status pill and uptime clock.
-            val trackRadius = outerRadius * 0.85f
-            val beamDegrees = phase * 360f - 90f
-            val trafficBoost = 1f + 0.18f * trafficIntensity
-            if (radarPresence > 0.005f) {
-                val sweepPeakAlpha = (if (!darkTheme) 0.19f else 0.13f) * radarPresence * trafficBoost
-                val sweepBrush = Brush.sweepGradient(
-                    0.000f to Color.Transparent,
-                    0.770f to Color.Transparent,
-                    0.880f to Color.White.copy(alpha = sweepPeakAlpha * 0.28f),
-                    0.965f to Color.White.copy(alpha = sweepPeakAlpha * 0.72f),
-                    0.996f to Color.White.copy(alpha = sweepPeakAlpha),
-                    1.000f to Color.Transparent,
-                    center = centerOffset,
-                )
-                rotate(degrees = beamDegrees, pivot = centerOffset) {
-                    drawCircle(
-                        brush = sweepBrush,
-                        radius = trackRadius,
-                        center = centerOffset,
-                    )
-                }
-            }
-            val trackBaseAlpha = (if (!darkTheme) 0.17f else 0.11f) * glowPresence
-            val trackBrush = Brush.sweepGradient(
-                0.00f to Color.White.copy(alpha = trackBaseAlpha),
-                0.65f to Color.White.copy(alpha = trackBaseAlpha),
-                0.75f to Color.White.copy(alpha = trackBaseAlpha * 0.22f),
-                0.85f to Color.White.copy(alpha = trackBaseAlpha),
-                1.00f to Color.White.copy(alpha = trackBaseAlpha),
-                center = centerOffset,
-            )
-            drawCircle(
-                brush = trackBrush,
-                radius = trackRadius,
-                center = centerOffset,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-
-            // 4. Precision 24-tick orbital compass dial around the middle ring: softly dims at 12 o'clock behind
-            // the uptime digits and lights up dynamically as the radar sweep passes over each tick.
-            val dialRadius = rMid
-            val leadDeg = ((beamDegrees % 360f) + 360f) % 360f
-            if (dialRadius > buttonRadiusPx * 1.25f) {
-                val tickStroke = 1.1.dp.toPx()
-                val majorStroke = 1.6.dp.toPx()
-                val majorLen = 6.dp.toPx()
-                val minorLen = 3.2.dp.toPx()
-                val baseTickAlpha = (if (!darkTheme) 0.22f else 0.14f) * glowPresence +
-                    (if (!darkTheme) 0.12f else 0.08f) * radarPresence
-                for (t in 0 until 24) {
-                    val tickDeg = t * 15.0
-                    val rad = tickDeg * (PI / 180.0)
-                    val ca = cos(rad).toFloat()
-                    val sa = sin(rad).toFloat()
-                    val isMajor = t % 6 == 0
-                    val len = if (isMajor) majorLen else minorLen
-                    val behind = (((leadDeg - tickDeg.toFloat()) % 360f) + 360f) % 360f
-                    val sweepBoost = if (radarPresence > 0.005f && behind < 84f) {
-                        val u = 1f - behind / 84f
-                        (if (!darkTheme) 0.44f else 0.34f) * u * u * radarPresence
-                    } else {
-                        0f
-                    }
-                    val hudYield = heroHudClearanceFactor(tickDeg.toFloat())
-                    val tickAlpha = ((baseTickAlpha * (if (isMajor) 1.55f else 1.0f) + sweepBoost) * hudYield)
-                        .coerceIn(0f, 0.95f)
-                    val r0 = dialRadius - len * 0.5f
-                    val r1 = dialRadius + len * 0.5f
-                    drawLine(
-                        color = Color.White.copy(alpha = tickAlpha),
-                        start = Offset(centerOffset.x + ca * r0, centerOffset.y + sa * r0),
-                        end = Offset(centerOffset.x + ca * r1, centerOffset.y + sa * r1),
-                        strokeWidth = if (isMajor) majorStroke else tickStroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-
-            // 5. Phosphor radar echo blips mapped to active connections, illuminating softly as the beam passes.
-            val blipCount = when {
-                !running || activeConnectionCount <= 0 -> 0
-                activeConnectionCount <= 2 -> 1
-                activeConnectionCount <= 6 -> 2
-                activeConnectionCount <= 16 -> 3
-                activeConnectionCount <= 35 -> 4
-                else -> HeroRadarBlipAngles.size
-            }
-            if (blipCount > 0 && radarPresence > 0.01f) {
-                val blipTint = when (systemVpnMode) {
-                    HomeSystemVpnMode.EndpointBypass -> if (!darkTheme) Color(0xFFCCFBF1) else Color(0xFF7CE8E6)
-                    HomeSystemVpnMode.VpnExit -> if (!darkTheme) Color(0xFFDBEAFE) else Color(0xFF93C5FD)
-                    HomeSystemVpnMode.VpnUpstream -> if (!darkTheme) Color(0xFFEDE9FE) else Color(0xFFC4B5FD)
-                    HomeSystemVpnMode.None -> if (!darkTheme) Color(0xFFD8FFF0) else Color(0xFF9DF7D2)
-                }
-                val blipHaloRadius = 7.5.dp.toPx()
-                val blipCoreRadius = 2.2.dp.toPx()
-                for (b in 0 until blipCount) {
-                    val deg = HeroRadarBlipAngles[b]
-                    val behind = (((leadDeg - deg) % 360f) + 360f) % 360f
-                    if (behind < 200f) {
-                        val attack = (behind / 10f).coerceIn(0f, 1f)
-                        val decay = (1f - behind / 200f).toDouble().pow(2.1).toFloat()
-                        val blipIntensity = attack * decay * radarPresence
-                        if (blipIntensity > 0.015f) {
-                            val rad = deg * (PI / 180.0)
-                            val dist = coreStartRadius + HeroRadarBlipFractions[b] * (trackRadius - coreStartRadius)
-                            val pos = Offset(
-                                centerOffset.x + cos(rad).toFloat() * dist,
-                                centerOffset.y + sin(rad).toFloat() * dist,
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0.0f to blipTint.copy(alpha = (if (!darkTheme) 0.42f else 0.34f) * blipIntensity),
-                                    1.0f to Color.Transparent,
-                                    center = pos,
-                                    radius = blipHaloRadius,
-                                ),
-                                radius = blipHaloRadius,
-                                center = pos,
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = (if (!darkTheme) 0.88f else 0.80f) * blipIntensity),
-                                radius = blipCoreRadius,
-                                center = pos,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6. Dual counter-rotating tracking arcs gliding along the outer track, softening as they pass 12 o'clock.
-            val orbitBaseAlpha = (if (!darkTheme) 0.48f else 0.32f) * radarPresence
-            if (orbitBaseAlpha > 0.005f) {
-                val orbitTopLeft = Offset(centerOffset.x - trackRadius, centerOffset.y - trackRadius)
-                val orbitSize = Size(trackRadius * 2f, trackRadius * 2f)
-                val arcStroke = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
-                val baseAngle = -phase * 180f - 90f
-                val alphaA = orbitBaseAlpha * heroHudClearanceFactor(baseAngle + 26f)
-                val alphaB = orbitBaseAlpha * heroHudClearanceFactor(baseAngle + 206f)
-                drawArc(
-                    color = Color.White.copy(alpha = alphaA),
-                    startAngle = baseAngle,
-                    sweepAngle = 52f,
-                    useCenter = false,
-                    topLeft = orbitTopLeft,
-                    size = orbitSize,
-                    style = arcStroke,
-                )
-                drawArc(
-                    color = Color.White.copy(alpha = alphaB),
-                    startAngle = baseAngle + 180f,
-                    sweepAngle = 52f,
-                    useCenter = false,
-                    topLeft = orbitTopLeft,
-                    size = orbitSize,
-                    style = arcStroke,
-                )
-            }
-
-            // 7. Dual outward sonar radar waves dissolving softly before the outer horizon.
-            if (radarPresence > 0.005f) {
-                val rippleBaseColor = if (!darkTheme) Color.White.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.42f)
-                val rippleEnd = trackRadius * 1.04f
-                val rippleStroke = Stroke(width = 1.5.dp.toPx())
-                for (k in 0..1) {
-                    val q = (phase + k * 0.5f) % 1f
-                    val easeOut = 1f - (1f - q) * (1f - q) * (1f - q)
-                    val rippleRadius = coreStartRadius + easeOut * (rippleEnd - coreStartRadius)
-                    val fadeIn = (q / 0.14f).coerceIn(0f, 1f).let { t -> t * t * (3f - 2f * t) }
-                    val rippleAlpha = (radarPresence * 0.56f * trafficBoost * fadeIn * (1f - q).toDouble().pow(1.4).toFloat())
-                        .coerceIn(0f, 1f)
-                    if (rippleAlpha > 0.002f && rippleRadius > 0f) {
-                        drawCircle(
-                            color = rippleBaseColor.copy(alpha = rippleBaseColor.alpha * rippleAlpha),
-                            radius = rippleRadius,
-                            center = centerOffset,
-                            style = rippleStroke,
-                        )
-                    }
-                }
-            }
-
-            // 8. Translucent radar crosshair framing the centered exit beacon.
-            val crossInner = 12.dp.toPx()
-            val crossOuter = (innerRadius * 0.48f).coerceAtLeast(crossInner + 8.dp.toPx())
-            val crossAlpha = (if (running) 0.24f else 0.13f) * glowPresence
-            for (a in 0 until 4) {
-                val rad = a * (PI / 2.0)
-                val ca = cos(rad).toFloat()
-                val sa = sin(rad).toFloat()
-                drawLine(
-                    color = Color.White.copy(alpha = crossAlpha),
-                    start = Offset(centerOffset.x + ca * crossInner, centerOffset.y + sa * crossInner),
-                    end = Offset(centerOffset.x + ca * crossOuter, centerOffset.y + sa * crossOuter),
-                    strokeWidth = 0.9.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-
-            // 9. Tactile one-shot radar pulse launched when tapping or locking into running state.
-            val tapProgress = tapWave.value
-            if (tapProgress < 0.999f) {
-                val tapRadius = coreStartRadius + tapProgress * (trackRadius * 0.92f - coreStartRadius)
-                val tapAlpha = (if (!darkTheme) 0.58f else 0.40f) * (1f - tapProgress) * (1f - tapProgress)
-                if (tapAlpha > 0.002f && tapRadius > 0f) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = tapAlpha),
-                        radius = tapRadius,
-                        center = centerOffset,
-                        style = Stroke(width = (2.2f - 1.2f * tapProgress).dp.toPx()),
-                    )
-                }
-            }
-        },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         if (heroTopInset > 0.dp) Spacer(Modifier.height(heroTopInset))
         val statusStyle = when {
             serviceControl.lastOperationFailed && !running && !busy -> HeroStatusStyle.Failed
@@ -854,7 +487,7 @@ internal fun HomePowerHero(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .graphicsLayer {
-                                        val pulse = if (reduceMotion) 1f else 0.65f + 0.35f * (0.5f - 0.5f * cos(2.0 * PI * phase).toFloat())
+                                        val pulse = if (reduceMotion) 1f else 0.65f + 0.35f * (0.5f - 0.5f * cos(2.0 * PI * radarState.phase).toFloat())
                                         alpha = pulse
                                     }
                                     .background(dotColor, CircleShape),
@@ -1032,6 +665,7 @@ internal fun HomePowerHero(
                 },
         )
         if (stageBottomBias > 0.dp) Spacer(Modifier.height(stageBottomBias))
+        }
     }
 }
 
@@ -1040,20 +674,6 @@ private val HeroClockFontSize = 46.sp
 private val HeroMinButtonDiameter = 72.dp
 private val HeroMaxButtonDiameter = 112.dp
 private val HeroVerticalMargin = 16.dp
-
-// Curated open-sky radar echo slots (degrees, 0 = 3 o'clock clockwise) avoiding the 12 o'clock HUD cone.
-private val HeroRadarBlipAngles = floatArrayOf(322f, 146f, 214f, 36f, 190f)
-private val HeroRadarBlipFractions = floatArrayOf(0.72f, 0.64f, 0.78f, 0.58f, 0.52f)
-
-// Smooth 0.28..1.00 dimming curve centered at 12 o'clock (-90 deg / 270 deg) so bright radar strokes yield
-// cleanly behind the status pill and uptime clock.
-private fun heroHudClearanceFactor(deg: Float): Float {
-    val norm = ((deg + 90f) % 360f + 360f) % 360f
-    val dist = minOf(norm, 360f - norm)
-    val t = (dist / 44f).coerceIn(0f, 1f)
-    val smooth = t * t * (3f - 2f * t)
-    return 0.28f + 0.72f * smooth
-}
 
 @Composable
 private fun heroHintHeight(): Dp = with(LocalDensity.current) { 20.sp.toDp() } + 8.dp

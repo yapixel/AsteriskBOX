@@ -1,6 +1,6 @@
 name: Hurge CI
 
-run-name: Hurge CI (atpd=${{ github.event.inputs.atpd_ref || 'main' }}, honk=${{ github.event.inputs.honk_ref || 'android' }})
+run-name: Hurge CI (atpd=${{ github.event.inputs.atpd_ref || 'submodule' }}, honk=${{ github.event.inputs.honk_ref || 'submodule' }})
 
 on:
   push:
@@ -10,15 +10,15 @@ on:
   workflow_dispatch:
     inputs:
       atpd_ref:
-        description: "atpd-project/atpd ref (branch, tag, or SHA)"
+        description: "Override atpd-project/atpd ref (branch, tag, or SHA); defaults to pinned submodule"
         required: false
         type: string
-        default: "main"
+        default: ""
       honk_ref:
-        description: "atpd-project/honk ref (branch, tag, or SHA)"
+        description: "Override atpd-project/honk ref (branch, tag, or SHA); defaults to pinned submodule"
         required: false
         type: string
-        default: "android"
+        default: ""
 
 # Read-only by default; only the publish job below can write releases.
 permissions:
@@ -36,16 +36,30 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Checkout superproject (shallow)
+        if: github.event.inputs.atpd_ref == ''
+        uses: actions/checkout@v7
+        with:
+          path: .superproject
+          fetch-depth: 1
+          submodules: false
+          persist-credentials: false
+
       - name: Resolve atpd commit SHA
         id: atpd-ref
         env:
           GH_TOKEN: ${{ github.token }}
-          ATPD_REF: ${{ github.event.inputs.atpd_ref || 'main' }}
+          ATPD_REF: ${{ github.event.inputs.atpd_ref }}
         run: |
           set -euo pipefail
-          sha="$(gh api "repos/atpd-project/atpd/commits/${ATPD_REF}" --jq '.sha')"
+          if [ -n "$ATPD_REF" ]; then
+            sha="$(gh api "repos/atpd-project/atpd/commits/${ATPD_REF}" --jq '.sha')"
+          else
+            sha="$(git -C .superproject ls-tree HEAD third_party/atpd | awk '$2 == "commit" { print $3 }')"
+            rm -rf .superproject
+          fi
           if [ -z "$sha" ]; then
-            echo "::error::Unable to resolve commit SHA for atpd-project/atpd@${ATPD_REF}."
+            echo "::error::Unable to resolve commit SHA for atpd-project/atpd (override='${ATPD_REF}')."
             exit 1
           fi
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
@@ -124,16 +138,30 @@ jobs:
       HONK_ANDROID_FEATURES: ebpf,native-api,rprx,tailscale
       CARGO_BUILD_JOBS: 4
     steps:
+      - name: Checkout superproject (shallow)
+        if: github.event.inputs.honk_ref == ''
+        uses: actions/checkout@v7
+        with:
+          path: .superproject
+          fetch-depth: 1
+          submodules: false
+          persist-credentials: false
+
       - name: Resolve honk commit SHA
         id: honk-ref
         env:
           GH_TOKEN: ${{ github.token }}
-          HONK_REF: ${{ github.event.inputs.honk_ref || 'android' }}
+          HONK_REF: ${{ github.event.inputs.honk_ref }}
         run: |
           set -euo pipefail
-          sha="$(gh api "repos/atpd-project/honk/commits/${HONK_REF}" --jq '.sha')"
+          if [ -n "$HONK_REF" ]; then
+            sha="$(gh api "repos/atpd-project/honk/commits/${HONK_REF}" --jq '.sha')"
+          else
+            sha="$(git -C .superproject ls-tree HEAD third_party/honk | awk '$2 == "commit" { print $3 }')"
+            rm -rf .superproject
+          fi
           if [ -z "$sha" ]; then
-            echo "::error::Unable to resolve commit SHA for atpd-project/honk@${HONK_REF}."
+            echo "::error::Unable to resolve commit SHA for atpd-project/honk (override='${HONK_REF}')."
             exit 1
           fi
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
@@ -265,7 +293,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          submodules: false
           persist-credentials: false
+
+      - name: Init radar-ui submodule
+        run: git submodule update --init --depth 1 radar-ui
 
       - name: Download libatpd.so
         uses: actions/download-artifact@v8

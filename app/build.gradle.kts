@@ -130,6 +130,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":radar-ui"))
     implementation(libs.compose.ui)
     implementation(libs.haze)
     implementation(libs.haze.blur)
