@@ -1,0 +1,874 @@
+// Copyright 2026, AsteriskBOX contributors
+// SPDX-License-Identifier: GPL-3.0
+
+package app
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import app.effects.NodeDelayAutoProbe
+import app.modes.NavigationBarStyleCompact
+import app.navigation.MainDestination
+import app.navigation.MainDestinationState
+import app.navigation.Navigator
+import app.navigation.Route
+import app.navigation.rememberMainDestinationState
+import engine.proxy.ProxyServiceResult
+import features.about.AboutPage
+import features.about.LicensePage
+import features.dns.DnsManagementPage
+import features.dns.DnsRuleEditorPage
+import features.endpoint.EndpointEditorPage
+import features.endpoint.EndpointListPage
+import features.home.HomeServiceOperation
+import features.home.HomeServiceOperationState
+import features.home.HomeSystemVpnMode
+import features.home.LocalHomeSystemVpnState
+import features.home.rememberHomeSystemVpnState
+import features.logs.CoreLogsPage
+import features.logs.LogcatLogsPage
+import features.monitoring.connections.ConnectionsMonitorPage
+import features.monitoring.network.NetworkMonitorPage
+import features.monitoring.resource.ResourceMonitorPage
+import features.monitoring.traffic.TrafficMonitorPage
+import features.outbound.OutboundEditorPage
+import features.outbound.OutboundGroupListPage
+import features.outbound.OutboundListPage
+import features.resources.ResourceCidrEditorPage
+import features.resources.ResourceManagementPage
+import features.resources.ResourceTextEditorPage
+import features.routing.RouteRuleEditorPage
+import features.routing.RoutingManagementPage
+import features.selector.SelectorEditorPage
+import features.selector.SelectorManagementPage
+import features.settings.SettingsPage
+import features.dashboard.HomeHeroBackground
+import features.dashboard.HurgeDashboardPage
+import features.dashboard.HurgeProxyDestination
+import kotlinx.coroutines.launch
+import ui.components.AsteriskCompactNavigationBar
+import ui.components.AsteriskCompactNavigationTab
+import ui.components.AsteriskFloatingNavigationAction
+import ui.components.AsteriskFloatingNavigationBar
+import ui.components.AsteriskFloatingNavigationItem
+import ui.components.AsteriskScaffold
+import ui.components.asteriskNavigationSelection
+import ui.components.floatingActionChrome
+import ui.components.floatingActionContentColor
+import ui.icons.AsteriskIcons as Icons
+import ui.isInDarkTheme
+import ui.layout.FoldAdaptiveLayout
+import ui.layout.LocalAdaptiveWindow
+import ui.layout.avoidFold
+import ui.layout.pageWindowPadding
+import ui.layout.rememberAdaptiveWindow
+import ui.navigation.AsteriskNavDisplay
+import ui.theme.AsteriskMotion
+
+private data class MainNavigationItem(
+    val destination: MainDestination,
+    val label: String,
+    val icon: ImageVector,
+)
+
+@Composable
+private fun mainNavigationItems(): List<MainNavigationItem> {
+    val home = stringResource(R.string.nav_dashboard)
+    val proxies = stringResource(R.string.nav_proxies)
+    val groups = stringResource(R.string.nav_groups)
+    val settings = stringResource(R.string.settings_title)
+
+    return remember(home, proxies, groups, settings) {
+        listOf(
+            MainNavigationItem(MainDestination.Home, home, Icons.Rounded.Home),
+            MainNavigationItem(MainDestination.Proxies, proxies, Icons.Rounded.Dns),
+            MainNavigationItem(MainDestination.Groups, groups, Icons.Rounded.Description),
+            MainNavigationItem(MainDestination.Settings, settings, Icons.Rounded.Settings),
+        )
+    }
+}
+
+val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator found!") }
+val LocalIsWideScreen = staticCompositionLocalOf { false }
+
+internal val LocalMainDestinationState = staticCompositionLocalOf<MainDestinationState?> { null }
+
+@Composable
+fun AppContent(
+    padding: PaddingValues,
+) {
+    val mainDestinationState = rememberMainDestinationState()
+    val serviceControl = rememberHomeServiceControl()
+
+    val backStack = rememberNavBackStack(Route.Main)
+    val navigator = remember { Navigator(backStack) }
+
+    NodeDelayAutoProbe(
+        stateStore = LocalAppStateStore.current,
+        honkRuntime = LocalAppServices.current.honkRuntime,
+        homeVisible = navigator.current() is Route.Main && mainDestinationState.current == MainDestination.Home,
+    )
+
+    MainScreenBackHandler(mainDestinationState, navigator)
+
+    val window = rememberAdaptiveWindow()
+
+    CompositionLocalProvider(
+        LocalNavigator provides navigator,
+        LocalAdaptiveWindow provides window,
+        LocalIsWideScreen provides window.supportsWideContent,
+        LocalMainDestinationState provides mainDestinationState,
+        LocalHomeServiceControl provides serviceControl,
+    ) {
+        FoldAdaptiveLayout(
+            window = window,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .avoidFold(window)
+                .clipToBounds()
+                .imePadding(),
+            companion = { AppFoldOverview() },
+        ) {
+            val entryProvider = remember(backStack) {
+                entryProvider<NavKey> {
+                entry<Route.Main> {
+                    Home(
+                        padding = padding,
+                        mainDestinationState = mainDestinationState,
+                    )
+                }
+                entry<Route.About> {
+                    AboutPage(padding = padding)
+                }
+                entry<Route.License> {
+                    LicensePage(padding = padding)
+                }
+                entry<Route.CoreLogs> {
+                    CoreLogsPage(padding = padding)
+                }
+                entry<Route.LogcatLogs> {
+                    LogcatLogsPage(padding = padding)
+                }
+                entry<Route.ResourceManagement> {
+                    ResourceManagementPage(padding = padding)
+                }
+                entry<Route.ResourceCidrEdit> { route ->
+                    ResourceCidrEditorPage(padding = padding, kind = route.kind)
+                }
+                entry<Route.ResourceTextEdit> { route ->
+                    key(route.resourceId) {
+                        ResourceTextEditorPage(
+                            padding = padding,
+                            resourceId = route.resourceId,
+                        )
+                    }
+                }
+                entry<Route.OutboundGroupCreate> {
+                    OutboundGroupListPage(
+                        padding = padding,
+                        createOnOpen = true,
+                        onBack = navigator::pop,
+                    )
+                }
+                entry<Route.OutboundList> {
+                    OutboundListPage(padding = padding)
+                }
+                entry<Route.SelectorManagement> {
+                    SelectorManagementPage(padding = padding)
+                }
+                entry<Route.SelectorEdit> { route ->
+                    key(route.selectorId) {
+                        SelectorEditorPage(
+                            padding = padding,
+                            selectorId = route.selectorId,
+                        )
+                    }
+                }
+                entry<Route.EndpointList> {
+                    EndpointListPage(padding = padding)
+                }
+                entry<Route.RoutingManagement> {
+                    RoutingManagementPage(padding = padding)
+                }
+                entry<Route.RouteRuleEdit> { route ->
+                    key(route.ruleId, route.initialDraft, route.resultKey, route.nested) {
+                        RouteRuleEditorPage(
+                            padding = padding,
+                            ruleId = route.ruleId,
+                            initialDraft = route.initialDraft,
+                            resultKey = route.resultKey,
+                            nested = route.nested,
+                        )
+                    }
+                }
+                entry<Route.DnsManagement> { route ->
+                    DnsManagementPage(
+                        padding = padding,
+                        initiallyOpenDnsSettings = route.openSettings,
+                    )
+                }
+                entry<Route.DnsRuleEdit> { route ->
+                    key(
+                        route.ruleId,
+                        route.initialDraft,
+                        route.resultKey,
+                        route.nested,
+                        route.topLevelRuleId,
+                    ) {
+                        DnsRuleEditorPage(
+                            padding = padding,
+                            ruleId = route.ruleId,
+                            initialDraft = route.initialDraft,
+                            resultKey = route.resultKey,
+                            nested = route.nested,
+                            topLevelRuleId = route.topLevelRuleId,
+                        )
+                    }
+                }
+                entry<Route.OutboundEdit> { route ->
+                    key(route.outboundId, route.groupId, route.type) {
+                        OutboundEditorPage(
+                            padding = padding,
+                            outboundId = route.outboundId,
+                            initialGroupId = route.groupId,
+                            initialType = route.type,
+                        )
+                    }
+                }
+                entry<Route.EndpointEdit> { route ->
+                    key(route.endpointId, route.type, route.draftRemarks) {
+                        EndpointEditorPage(
+                            padding = padding,
+                            endpointId = route.endpointId,
+                            initialType = route.type,
+                            draftRemarks = route.draftRemarks,
+                        )
+                    }
+                }
+                entry<Route.ResourceMonitor> {
+                    ResourceMonitorPage(padding = padding)
+                }
+                entry<Route.ConnectionsMonitor> {
+                    ConnectionsMonitorPage(padding = padding)
+                }
+                entry<Route.TrafficMonitor> {
+                    TrafficMonitorPage(padding = padding)
+                }
+                entry<Route.NetworkMonitor> {
+                    NetworkMonitorPage(padding = padding)
+                }
+            }
+            }
+
+            val entries = rememberDecoratedNavEntries(
+                backStack = backStack,
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                entryProvider = entryProvider,
+            )
+            AsteriskNavDisplay(
+                entries = entries,
+                onBack = { navigator.pop() },
+            )
+
+            // Global update sheet host — visible across all screens when an update is available or downloading
+            features.updater.AppUpdateHost()
+        }
+    }
+}
+
+@Composable
+private fun AppFoldOverview() {
+    val state by LocalAppStateStore.current.collectAppState()
+    val status = stringResource(
+        if (state.proxyRunning) R.string.home_service_enabled else R.string.home_service_disabled,
+    )
+    val outboundCounts = remember(state.outbounds) { state.outbounds.groupingBy(OutboundState::groupId).eachCount() }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "status") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(status, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        item(key = "title") {
+            Text(stringResource(R.string.outbound_group_management), style = MaterialTheme.typography.titleMedium)
+        }
+        items(state.outboundGroups, key = { it.id }) { group ->
+            val count = outboundCounts[group.id] ?: 0
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = group.name,
+                        color = if (group.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = pluralStringResource(R.plurals.outbound_count, count, count),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Home(
+    padding: PaddingValues,
+    mainDestinationState: MainDestinationState,
+) {
+    val showNavigationRail = LocalAdaptiveWindow.current.showNavigationRail
+    val layoutDirection = LocalLayoutDirection.current
+    val navigationItems = mainNavigationItems()
+    val appState by LocalAppStateStore.current.collectAppState()
+    val systemVpnState = rememberHomeSystemVpnState(appState)
+    val isHomeDestination = mainDestinationState.current == MainDestination.Home
+    val autoHideNavigationBar = appState.autoHideNavigationBar && !showNavigationRail
+    val shouldAutoHide by rememberUpdatedState(autoHideNavigationBar)
+    var isBottomBarVisible by remember { mutableStateOf(true) }
+    val darkTheme = isInDarkTheme()
+    val useSharedHomeRailBackdrop = showNavigationRail && isHomeDestination
+    val sharedRailBackdropAlpha by animateFloatAsState(
+        targetValue = if (useSharedHomeRailBackdrop) 1f else 0f,
+        animationSpec = tween(220),
+        label = "home-rail-backdrop-alpha",
+    )
+    val railItemColors = if (useSharedHomeRailBackdrop && darkTheme) {
+        NavigationRailItemDefaults.colors(
+            selectedIconColor = Color.White,
+            selectedTextColor = Color.White,
+            indicatorColor = Color.White.copy(alpha = 0.16f),
+            unselectedIconColor = Color.White.copy(alpha = 0.72f),
+            unselectedTextColor = Color.White.copy(alpha = 0.72f),
+        )
+    } else {
+        NavigationRailItemDefaults.colors()
+    }
+
+    LaunchedEffect(mainDestinationState.current, autoHideNavigationBar) {
+        isBottomBarVisible = true
+    }
+
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!shouldAutoHide) return Offset.Zero
+                if (available.y < -10f) isBottomBarVisible = false
+                if (available.y > 10f) isBottomBarVisible = true
+                return Offset.Zero
+            }
+        }
+    }
+    val bottomBarOffsetFraction by animateFloatAsState(
+        targetValue = if (isBottomBarVisible) 0f else 1f,
+        animationSpec = AsteriskMotion.spatial(),
+        label = "bottom-bar-visibility-offset",
+    )
+    val sizeMotion = AsteriskMotion.fastSpatial<IntSize>()
+    val fadeMotion = AsteriskMotion.fastEffects<Float>()
+
+    var railWidthPx by remember { mutableIntStateOf(0) }
+    val railWidthDp = with(LocalDensity.current) {
+        if (showNavigationRail) railWidthPx.toDp() else 0.dp
+    }
+
+    CompositionLocalProvider(LocalHomeSystemVpnState provides systemVpnState) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        if (sharedRailBackdropAlpha > 0.001f) {
+            HomeHeroBackground(
+                running = appState.proxyRunning,
+                systemVpnMode = systemVpnState.mode,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = sharedRailBackdropAlpha },
+            )
+        }
+        AsteriskScaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(nestedScrollConnection),
+            containerColor = if (useSharedHomeRailBackdrop) Color.Transparent else MaterialTheme.colorScheme.background,
+            contentWindowInsets = if (showNavigationRail) {
+                WindowInsets.systemBars.union(
+                    WindowInsets.displayCutout.exclude(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Start),
+                    ),
+                )
+            } else {
+                ScaffoldDefaults.contentWindowInsets
+            },
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = !showNavigationRail,
+                    enter = expandVertically(sizeMotion, expandFrom = Alignment.Bottom) + fadeIn(fadeMotion),
+                    exit = shrinkVertically(sizeMotion, shrinkTowards = Alignment.Bottom) + fadeOut(fadeMotion),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationY = bottomBarOffsetFraction * size.height
+                                alpha = (1f - bottomBarOffsetFraction * 0.85f).coerceIn(0f, 1f)
+                            },
+                    ) {
+                        MainNavigationBar(
+                            navigationItems = navigationItems,
+                            mainDestinationState = mainDestinationState,
+                            navigationBarStyle = appState.navigationBarStyle,
+                            showServicePowerButton = true,
+                        )
+                    }
+                }
+            },
+        ) { innerPadding ->
+            MainDestinationContent(
+                padding = if (showNavigationRail) {
+                    PaddingValues(
+                        start = railWidthDp,
+                        top = innerPadding.calculateTopPadding(),
+                    )
+                } else {
+                    innerPadding
+                },
+                mainDestinationState = mainDestinationState,
+                drawHomeBackground = !showNavigationRail,
+                modifier = if (showNavigationRail) {
+                    Modifier.padding(
+                        start = if (isHomeDestination) 0.dp else railWidthDp,
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                    )
+                } else {
+                    Modifier.pageWindowPadding(padding)
+                },
+            )
+        }
+        AnimatedVisibility(
+            visible = showNavigationRail,
+            enter = expandHorizontally(sizeMotion, expandFrom = Alignment.Start) + fadeIn(fadeMotion),
+            exit = shrinkHorizontally(sizeMotion, shrinkTowards = Alignment.Start) + fadeOut(fadeMotion),
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            NavigationRail(
+                containerColor = Color.Transparent,
+                modifier = Modifier.onSizeChanged { railWidthPx = it.width },
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    HomeServicePowerButton(modifier = Modifier.padding(bottom = 12.dp))
+                    navigationItems.forEach { item ->
+                        NavigationRailItem(
+                            selected = mainDestinationState.current == item.destination,
+                            onClick = { mainDestinationState.select(item.destination) },
+                            icon = { Icon(imageVector = item.icon, contentDescription = null) },
+                            label = { Text(item.label) },
+                            colors = railItemColors,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun MainNavigationBar(
+    navigationItems: List<MainNavigationItem>,
+    mainDestinationState: MainDestinationState,
+    navigationBarStyle: Int,
+    showServicePowerButton: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val selectedDestination = mainDestinationState.current
+    val compact = navigationBarStyle == NavigationBarStyleCompact
+    val trailingAction: (@Composable () -> Unit)? = if (showServicePowerButton) {
+        { HomeServicePowerButton(compact = compact) }
+    } else {
+        null
+    }
+    if (compact) {
+        AsteriskCompactNavigationBar(
+            tabs = navigationItems.map { item ->
+                AsteriskCompactNavigationTab(
+                    icon = item.icon,
+                    label = item.label,
+                    selected = selectedDestination == item.destination,
+                    onClick = { mainDestinationState.select(item.destination) },
+                )
+            },
+            modifier = modifier,
+            trailingAction = trailingAction,
+        )
+        return
+    }
+    AsteriskFloatingNavigationBar(
+        modifier = modifier,
+        trailingAction = trailingAction,
+    ) {
+        navigationItems.forEach { item ->
+            AsteriskFloatingNavigationItem(
+                selected = selectedDestination == item.destination,
+                onClick = { mainDestinationState.select(item.destination) },
+                icon = item.icon,
+                label = item.label,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MainDestinationContent(
+    padding: PaddingValues,
+    mainDestinationState: MainDestinationState,
+    drawHomeBackground: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val stateHolder = rememberSaveableStateHolder()
+    AnimatedContent(
+        targetState = mainDestinationState.current,
+        modifier = modifier,
+        transitionSpec = AsteriskMotion.destinationChange { it.index },
+        label = "main-destination",
+    ) { destination ->
+        stateHolder.SaveableStateProvider(destination.id) {
+            key(destination) {
+                when (destination) {
+                    MainDestination.Home -> HurgeDashboardPage(
+                        padding = padding,
+                        drawBackground = drawHomeBackground,
+                    )
+                    MainDestination.Proxies -> HurgeProxyDestination(padding = padding)
+                    MainDestination.Groups -> OutboundGroupListPage(padding = padding)
+                    MainDestination.Settings -> SettingsPage(padding = padding)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainScreenBackHandler(
+    mainState: MainDestinationState,
+    navigator: Navigator,
+) {
+    val isMainDestinationBackHandlerEnabled by remember {
+        derivedStateOf {
+            navigator.current() is Route.Main &&
+                navigator.backStackSize() == 1 &&
+                mainState.current != MainDestination.Home
+        }
+    }
+
+    val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
+
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = isMainDestinationBackHandlerEnabled,
+        onBackCompleted = {
+            mainState.select(MainDestination.Home)
+        },
+    )
+}
+
+internal class HomeServiceControl(private val operationState: HomeServiceOperationState) {
+    var operation: HomeServiceOperation
+        get() = operationState.operation
+        set(value) { operationState.operation = value }
+    var modeOperationInProgress: Boolean
+        get() = operationState.modeOperationInProgress
+        set(value) { operationState.modeOperationInProgress = value }
+    var lastOperationFailed: Boolean
+        get() = operationState.lastOperationFailed
+        set(value) { operationState.lastOperationFailed = value }
+    var lastOperationError: String?
+        get() = operationState.lastOperationError
+        set(value) { operationState.lastOperationError = value }
+    val serviceOperationInProgress: Boolean get() = operation != HomeServiceOperation.Idle
+    val busy: Boolean get() = serviceOperationInProgress || modeOperationInProgress
+
+    val inProgressLabelRes: Int?
+        get() = when (operation) {
+            HomeServiceOperation.Idle -> null
+            HomeServiceOperation.Starting -> R.string.home_service_starting
+            HomeServiceOperation.Stopping -> R.string.home_service_stopping
+            HomeServiceOperation.Applying -> R.string.home_service_applying
+        }
+
+    var toggleService: () -> Unit = {}
+}
+
+internal val LocalHomeServiceControl = staticCompositionLocalOf<HomeServiceControl> {
+    error("No home service control found")
+}
+
+@Composable
+private fun rememberHomeServiceControl(): HomeServiceControl {
+    val stateStore = LocalAppStateStore.current
+    val updateAppState = LocalUpdateAppState.current
+    val services = LocalAppServices.current
+    val control = remember(services) { HomeServiceControl(services.homeServiceOperationState) }
+    val startFailedMessage = stringResource(R.string.sing_box_dashboard_start_failed)
+    val stopFailedMessage = stringResource(R.string.sing_box_dashboard_stop_failed)
+    val serviceStartedMessage = stringResource(R.string.proxy_service_started)
+    val serviceStoppedMessage = stringResource(R.string.proxy_service_stopped)
+
+    suspend fun handleProxyServiceResult(result: ProxyServiceResult, wasRunning: Boolean) {
+        when (result) {
+            is ProxyServiceResult.Success -> {
+                control.lastOperationFailed = false
+                control.lastOperationError = null
+                updateAppState { state ->
+                    state.copy(
+                        proxyRunning = result.proxyRunning,
+                        localProxyPort = result.appState?.localProxyPort ?: state.localProxyPort,
+                        honkNativeApiPort = result.appState?.honkNativeApiPort ?: state.honkNativeApiPort,
+                        honkNativeApiSecret = result.appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                            ?: state.honkNativeApiSecret,
+                    )
+                }
+                val serviceMessage = if (result.proxyRunning) {
+                    serviceStartedMessage
+                } else {
+                    serviceStoppedMessage
+                }
+                services.tipNotifier.show(serviceMessage)
+            }
+
+            is ProxyServiceResult.Failed -> {
+                if (!wasRunning) {
+                    control.lastOperationFailed = true
+                    val rawDetail = result.error.message?.takeIf { it.isNotBlank() } ?: result.error.toString()
+                    control.lastOperationError = engine.atpd.AtpdSecretRedactor.redact(rawDetail)
+                }
+                updateAppState { state -> state.copy(proxyRunning = false) }
+                services.tipNotifier.showError(
+                    result.error,
+                    if (wasRunning) stopFailedMessage else startFailedMessage,
+                )
+            }
+        }
+    }
+
+    control.toggleService = toggle@{
+        if (control.busy) return@toggle
+        control.lastOperationFailed = false
+        control.lastOperationError = null
+        val stateSnapshot = stateStore.state.value
+        val wasRunning = stateSnapshot.proxyRunning
+        control.operation = if (wasRunning) HomeServiceOperation.Stopping else HomeServiceOperation.Starting
+        services.appScope.launch {
+            try {
+                handleProxyServiceResult(services.proxyServiceUseCase.toggle(stateSnapshot), wasRunning)
+            } finally {
+                control.operation = HomeServiceOperation.Idle
+            }
+        }
+    }
+    return control
+}
+
+@Composable
+private fun HomeServicePowerButton(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val appState by LocalAppStateStore.current.collectAppState()
+    val control = LocalHomeServiceControl.current
+    val systemVpnMode = LocalHomeSystemVpnState.current.mode
+    val darkTheme = isInDarkTheme()
+    val selectedContainerColor = when (systemVpnMode) {
+        HomeSystemVpnMode.EndpointBypass -> if (!darkTheme) Color(0xFF0E9F8E) else Color(0xFF5EEAD4)
+        HomeSystemVpnMode.VpnExit -> if (!darkTheme) Color(0xFF2563EB) else Color(0xFF93C5FD)
+        HomeSystemVpnMode.VpnUpstream -> if (!darkTheme) Color(0xFF7C3AED) else Color(0xFFC4B5FD)
+        HomeSystemVpnMode.None -> null
+    }
+    val selectedContentColor = when (systemVpnMode) {
+        HomeSystemVpnMode.EndpointBypass -> if (!darkTheme) Color.White else Color(0xFF042F2E)
+        HomeSystemVpnMode.VpnExit -> if (!darkTheme) Color.White else Color(0xFF0F172A)
+        HomeSystemVpnMode.VpnUpstream -> if (!darkTheme) Color.White else Color(0xFF1E1B4B)
+        HomeSystemVpnMode.None -> null
+    }
+    val contentColor = floatingActionContentColor(appState.proxyRunning, selectedContentColor)
+    val hapticFeedback = LocalHapticFeedback.current
+    val label = stringResource(
+        control.inProgressLabelRes
+            ?: if (appState.proxyRunning) R.string.home_service_stop else R.string.home_service_start,
+    )
+    val status = stringResource(if (appState.proxyRunning) R.string.home_service_enabled else R.string.home_service_disabled)
+    val semanticsModifier = modifier.semantics {
+        contentDescription = label
+        stateDescription = status
+    }
+    if (compact) {
+        // Compact navigation pairs the tabs with a 56dp accent action and the
+        // stock M3 large corner (16dp). Surface keeps disabled semantics while
+        // a service operation is in progress.
+        val shape = RoundedCornerShape(16.dp)
+        Box(modifier = semanticsModifier.size(56.dp)) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .floatingActionChrome(appState.proxyRunning, shape, selectedContainerColor),
+            )
+            Surface(
+                onClick = control.toggleService,
+                enabled = !control.busy,
+                modifier = Modifier.matchParentSize(),
+                shape = shape,
+                color = Color.Transparent,
+                contentColor = contentColor,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .asteriskNavigationSelection(appState.proxyRunning, cornerRadius = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (control.serviceOperationInProgress) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 3.dp,
+                            color = contentColor,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (appState.proxyRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+    AsteriskFloatingNavigationAction(
+        selected = appState.proxyRunning,
+        onClick = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+            control.toggleService()
+        },
+        enabled = !control.busy,
+        selectedContainerColor = selectedContainerColor,
+        selectedContentColor = selectedContentColor,
+        modifier = semanticsModifier,
+    ) {
+        if (control.serviceOperationInProgress) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                strokeWidth = 3.dp,
+                color = contentColor,
+            )
+        } else {
+            Icon(
+                imageVector = if (appState.proxyRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+    }
+}

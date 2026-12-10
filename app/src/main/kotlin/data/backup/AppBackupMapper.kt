@@ -1,0 +1,621 @@
+// Copyright 2026, AsteriskBOX contributors
+// SPDX-License-Identifier: GPL-3.0
+
+package data.backup
+
+import features.subscription.legacySubscriptionRequestHeaders
+import features.dns.DnsConfigurationMatchFields
+import features.dns.dnsConfigurationEntryTag
+
+import app.DefaultHonkNativeApiPort
+import app.normalizeAtpdTcpCongestion
+import app.normalizeHonkDialMode
+import app.withCompatibleProxyAppListMode
+import app.AppState
+import app.modes.normalizeNetworkActivityStyle
+import app.modes.normalizeMainSwitchLocation
+import app.modes.normalizeNavigationBarStyle
+import features.settings.withNormalizedConnectionTestSettings
+import features.resources.withInitializedBundledRuleSets
+import features.settings.servicecontrol.ServiceControlSchedule
+import features.settings.servicecontrol.ServiceControlKeyguard
+import features.settings.servicecontrol.normalizeServiceControlSettings
+import features.settings.servicecontrol.ServiceControlSettings
+import features.settings.servicecontrol.ServiceControlWifi
+import features.settings.servicecontrol.ServiceControlWifiRule
+import app.modes.RunModeEbpf
+import app.CustomResourceFileState
+import app.ManagedDirectOutboundTag
+import app.ManagedGlobalSelectorTag
+import app.OutboundGroupState
+import app.OutboundGroupUpdateStatus
+import app.OutboundState
+import app.SubscriptionInfo
+import app.HurgeDnsRuleState
+import app.HurgeDnsRuleTypeLogical
+import app.HurgeEndpointState
+import app.HurgeRouteRuleState
+import app.HurgeSelectorState
+import app.isManagedHurgeTag
+import app.ManagedTagKind
+import app.managedOutboundGroupSelectorTag
+import app.managedTagIdentityOrNull
+import app.selectableManagedOutbounds
+import app.withCanonicalManagedTagReferences
+
+internal fun AppState.toAppBackupFile(
+    createdAtMillis: Long,
+    appVersionName: String,
+    appVersionCode: Int,
+): AppBackupFile =
+    AppBackupFile(
+        format = AppBackupFormat,
+        version = CurrentAppBackupVersion,
+        createdAtMillis = createdAtMillis,
+        appVersionName = appVersionName,
+        appVersionCode = appVersionCode,
+        data =
+            AppBackupData(
+                settings = toBackupSettings(),
+                outboundGroups = outboundGroups.map(OutboundGroupState::toBackup),
+                outbounds = outbounds.map(OutboundState::toBackup),
+                endpoints = endpoints.map(HurgeEndpointState::toBackup),
+                selectors = selectors.map(HurgeSelectorState::toBackup),
+                routeRules = routeRules,
+                dnsServers = dnsServers,
+                dnsRules = dnsRules,
+                customResourceFiles = customResourceFiles.map(CustomResourceFileState::toBackup),
+                bundledRuleSetsInitialized = bundledRuleSetsInitialized,
+                proxyAppListSelectedApps = proxyAppListSelectedApps,
+            ),
+    )
+
+internal fun AppBackupFile.toRestorePreview(): AppBackupRestorePreview {
+    val migrated = migrateAppBackup()
+    migrated.data.validateForRestore()
+    val restoredState = migrated.data.toAppState()
+    return AppBackupRestorePreview(
+        backup = migrated,
+        restoredState = restoredState,
+        warnings = restoredState.restoreWarnings(),
+    )
+}
+
+private fun AppState.toBackupSettings(): AppBackupSettings =
+    AppBackupSettings(
+        colorMode = colorMode,
+        languageMode = languageMode,
+        seedIndex = seedIndex,
+        networkActivityStyle = networkActivityStyle,
+        hideRecentTasks = hideRecentTasks,
+        allowScreenshots = allowScreenshots,
+        hideLauncherIcon = hideLauncherIcon,
+        autoHideNavigationBar = autoHideNavigationBar,
+        navigationBarStyle = navigationBarStyle,
+        mainSwitchLocation = mainSwitchLocation,
+        outboundListLayout = outboundListLayout,
+        outboundListSort = outboundListSort,
+        selectorSelections = selectorSelections,
+        routeAutoDetectInterface = routeAutoDetectInterface,
+        routeOverrideAndroidVpn = routeOverrideAndroidVpn,
+        routeDefaultNetworkStrategy = routeDefaultNetworkStrategy,
+        routeDefaultNetworkTypes = routeDefaultNetworkTypes,
+        routeDefaultFallbackNetworkTypes = routeDefaultFallbackNetworkTypes,
+        routeDefaultFallbackDelay = routeDefaultFallbackDelay,
+        routeFindProcess = routeFindProcess,
+        routeFinal = routeFinal,
+        hurgeMode = hurgeMode,
+        hurgeProxyLayout = hurgeProxyLayout,
+        hurgeProxyGroupLayout = hurgeProxyGroupLayout,
+        hurgeProxySort = hurgeProxySort,
+        honkNativeApiPort = honkNativeApiPort,
+        atpdVpnAutoMode = atpdVpnAutoMode,
+        atpdVpnTargetMode = atpdVpnTargetMode,
+        atpdVpnFallbackMode = atpdVpnFallbackMode,
+        atpdVpnBypassRoutes = atpdVpnBypassRoutes,
+        atpdTcpCongestion = atpdTcpCongestion,
+        honkDialMode = honkDialMode,
+        honkWanInterface = honkWanInterface,
+        enableLocalDns = enableLocalDns,
+        localProxyPort = localProxyPort,
+        enableDynamicLocalProxyPort = enableDynamicLocalProxyPort,
+        localProxyListenAllInterfaces = localProxyListenAllInterfaces,
+        localProxyUsername = localProxyUsername,
+        localProxyPassword = localProxyPassword,
+        pluginProtocols = pluginProtocols,
+        coreLogLevel = coreLogLevel,
+        enableBroadcastControl = enableBroadcastControl,
+        enableResourceAutoUpdate = enableResourceAutoUpdate,
+        enableResourceCoreAutoUpdate = enableResourceCoreAutoUpdate,
+        resourceAutoUpdateInterval = resourceAutoUpdateInterval,
+        enableAppAutoUpdateCheck = enableAppAutoUpdateCheck,
+        resourceFileSource = resourceFileSource,
+        customResourceFileGeositeGoogleUrl = customResourceFileGeositeGoogleUrl,
+        customResourceFileGeositeCnUrl = customResourceFileGeositeCnUrl,
+        customResourceFileGeoipCnUrl = customResourceFileGeoipCnUrl,
+        customResourceFileDirectCidrIpv4Url = customResourceFileDirectCidrIpv4Url,
+        customResourceFileDirectCidrIpv6Url = customResourceFileDirectCidrIpv6Url,
+        enableSniffer = enableSniffer,
+        snifferProtocols = snifferProtocols,
+        snifferTimeout = snifferTimeout,
+        enableIpv6 = enableIpv6,
+        enableIpv6Prefer = enableIpv6Prefer,
+        enableFakeIp = enableFakeIp,
+        dnsFakeIpRange = dnsFakeIpRange,
+        storeFakeIp = storeFakeIp,
+        dnsFinal = dnsFinal,
+        routeDefaultDomainResolver = routeDefaultDomainResolver,
+        dnsCacheCapacity = dnsCacheCapacity,
+        dnsOptimisticCache = dnsOptimisticCache,
+        dnsDisableCache = dnsDisableCache,
+        dnsDisableExpire = dnsDisableExpire,
+        dnsTimeout = dnsTimeout,
+        externalInterfaces = externalInterfaces,
+        ignoredInterfaces = ignoredInterfaces,
+        serviceControl = serviceControl.toBackup(),
+        privateAddressCidrs = privateAddressCidrs,
+        proxyAppListMode = proxyAppListMode,
+        connectionTestUrl = connectionTestUrl,
+        connectionTestConcurrent = connectionTestConcurrent,
+        connectionTestTimeoutMillis = connectionTestTimeoutMillis,
+        connectionTestUnifiedDelay = connectionTestUnifiedDelay,
+        connectionTestIgnoreHandshakeTime = connectionTestIgnoreHandshakeTime,
+    )
+
+private fun ServiceControlSettings.toBackup(): AppBackupServiceControl =
+    AppBackupServiceControl(
+        enabled = enabled,
+        keyguard = AppBackupServiceControlKeyguard(
+            enabled = keyguard.enabled,
+            lockStart = keyguard.lockStart,
+            lockStop = keyguard.lockStop,
+            unlockStart = keyguard.unlockStart,
+            unlockStop = keyguard.unlockStop,
+        ),
+        schedule = AppBackupServiceControlSchedule(
+            enabled = schedule.enabled,
+            startCron = schedule.startCron,
+            stopCron = schedule.stopCron,
+        ),
+        wifi = AppBackupServiceControlWifi(
+            enabled = wifi.enabled,
+            connectStart = wifi.connectStart.toBackup(),
+            connectStop = wifi.connectStop.toBackup(),
+            disconnectStart = wifi.disconnectStart.toBackup(),
+            disconnectStop = wifi.disconnectStop.toBackup(),
+        ),
+    )
+
+private fun ServiceControlWifiRule.toBackup(): AppBackupServiceControlWifiRule =
+    AppBackupServiceControlWifiRule(enabled = enabled, ssids = ssids, bssids = bssids)
+
+private fun AppBackupServiceControl.toState(): ServiceControlSettings =
+    ServiceControlSettings(
+        enabled = enabled,
+        keyguard = ServiceControlKeyguard(
+            enabled = keyguard.enabled,
+            lockStart = keyguard.lockStart,
+            lockStop = keyguard.lockStop,
+            unlockStart = keyguard.unlockStart,
+            unlockStop = keyguard.unlockStop,
+        ),
+        schedule = ServiceControlSchedule(
+            enabled = schedule.enabled,
+            startCron = schedule.startCron,
+            stopCron = schedule.stopCron,
+        ),
+        wifi = ServiceControlWifi(
+            enabled = wifi.enabled,
+            connectStart = wifi.connectStart.toState(),
+            connectStop = wifi.connectStop.toState(),
+            disconnectStart = wifi.disconnectStart.toState(),
+            disconnectStop = wifi.disconnectStop.toState(),
+        ),
+    )
+
+private fun AppBackupServiceControlWifiRule.toState(): ServiceControlWifiRule =
+    ServiceControlWifiRule(enabled = enabled, ssids = ssids, bssids = bssids)
+
+private fun OutboundGroupState.toBackup(): AppBackupOutboundGroup =
+    AppBackupOutboundGroup(
+        id = id,
+        name = name,
+        url = url,
+        userAgent = userAgent,
+        detour = detour,
+        landing = landing,
+        aliasFilter = aliasFilter,
+        updateInterval = updateInterval,
+        requestHeaders = requestHeaders,
+        updateViaProxy = updateViaProxy,
+        ageSecretKey = ageSecretKey,
+        enabled = enabled,
+        exposeSelector = exposeSelector,
+        strictImport = strictImport,
+        lastUpdateAttemptAtMillis = lastUpdateAttemptAtMillis,
+        lastUpdatedAtMillis = lastUpdatedAtMillis,
+        lastUpdateStatus = lastUpdateStatus.name,
+        lastUpdateImportedCount = lastUpdateImportedCount,
+        lastUpdateSkippedCount = lastUpdateSkippedCount,
+        lastUpdateDuplicateCount = lastUpdateDuplicateCount,
+        consecutiveUpdateFailures = consecutiveUpdateFailures,
+        lastUpdateErrorSummary = lastUpdateErrorSummary,
+        subscriptionEtag = subscriptionEtag,
+        subscriptionLastModified = subscriptionLastModified,
+        subscriptionUploadBytes = subscriptionInfo.uploadBytes,
+        subscriptionDownloadBytes = subscriptionInfo.downloadBytes,
+        subscriptionTotalBytes = subscriptionInfo.totalBytes,
+        subscriptionExpireAtSeconds = subscriptionInfo.expireAtSeconds,
+    )
+
+private fun OutboundState.toBackup(): AppBackupOutbound =
+    AppBackupOutbound(
+        id = id,
+        groupId = groupId,
+        remarks = remarks,
+        type = type,
+        json = json,
+    )
+
+private fun HurgeEndpointState.toBackup(): AppBackupEndpoint =
+    AppBackupEndpoint(
+        id = id,
+        remarks = remarks,
+        type = type,
+        json = json,
+    )
+
+private fun HurgeSelectorState.toBackup(): AppBackupSelector =
+    AppBackupSelector(
+        id = id,
+        remarks = remarks,
+        outbounds = outbounds,
+        default = default,
+        type = type,
+        url = url,
+        interval = interval,
+        tolerance = tolerance,
+        idleTimeout = idleTimeout,
+        interruptExistConnections = interruptExistConnections,
+        fallbackEnabled = fallbackEnabled,
+        fallbackMaxDelay = fallbackMaxDelay,
+        nodeNameRegex = nodeNameRegex,
+        matchOutboundGroupIds = matchOutboundGroupIds,
+    )
+
+private fun CustomResourceFileState.toBackup(): AppBackupCustomResourceFile =
+    AppBackupCustomResourceFile(
+        id = id,
+        name = name,
+        url = url,
+    )
+
+private fun AppBackupData.toAppState(): AppState {
+    val defaults = AppState()
+    val restoredOutboundGroups = outboundGroups.map(AppBackupOutboundGroup::toState)
+    val restoredOutbounds = outbounds.map(AppBackupOutbound::toState)
+    val restoredEndpoints = endpoints.map(AppBackupEndpoint::toState)
+    val restoredGroupIds = restoredOutboundGroups.mapTo(mutableSetOf(), OutboundGroupState::id)
+    val restoredSelectors = selectors.map { selector -> selector.toState(restoredGroupIds) }
+    val restoredCustomResourceFiles = customResourceFiles.map(AppBackupCustomResourceFile::toState)
+
+    return defaults.copy(
+        colorMode = settings.colorMode,
+        languageMode = settings.languageMode,
+        seedIndex = settings.seedIndex,
+        networkActivityStyle = normalizeNetworkActivityStyle(settings.networkActivityStyle),
+        hideRecentTasks = settings.hideRecentTasks,
+        allowScreenshots = settings.allowScreenshots,
+        hideLauncherIcon = settings.hideLauncherIcon,
+        autoHideNavigationBar = settings.autoHideNavigationBar,
+        navigationBarStyle = normalizeNavigationBarStyle(settings.navigationBarStyle),
+        mainSwitchLocation = normalizeMainSwitchLocation(settings.mainSwitchLocation),
+        outboundGroups = restoredOutboundGroups,
+        nextOutboundGroupId = nextId(
+            defaults.nextOutboundGroupId,
+            restoredOutboundGroups.map(OutboundGroupState::id),
+        ),
+        outbounds = restoredOutbounds,
+        nextOutboundId = nextId(
+            defaults.nextOutboundId,
+            restoredOutbounds.map(OutboundState::id),
+        ),
+        outboundListLayout = settings.outboundListLayout,
+        outboundListSort = settings.outboundListSort,
+        endpoints = restoredEndpoints,
+        nextEndpointId = nextId(defaults.nextEndpointId, restoredEndpoints.map(HurgeEndpointState::id)),
+        selectors = restoredSelectors,
+        nextSelectorId = nextId(defaults.nextSelectorId, restoredSelectors.map(HurgeSelectorState::id)),
+        selectorSelections = settings.selectorSelections,
+        routeAutoDetectInterface = settings.routeAutoDetectInterface,
+        routeOverrideAndroidVpn = settings.routeOverrideAndroidVpn,
+        routeDefaultNetworkStrategy = settings.routeDefaultNetworkStrategy,
+        routeDefaultNetworkTypes = settings.routeDefaultNetworkTypes,
+        routeDefaultFallbackNetworkTypes = settings.routeDefaultFallbackNetworkTypes,
+        routeDefaultFallbackDelay = settings.routeDefaultFallbackDelay,
+        routeFindProcess = settings.routeFindProcess,
+        routeFinal = settings.routeFinal,
+        routeRules = routeRules,
+        nextRouteRuleId = nextId(defaults.nextRouteRuleId, routeRules.map(HurgeRouteRuleState::id)),
+        runMode = RunModeEbpf,
+        hurgeMode = settings.hurgeMode,
+        hurgeProxyLayout = settings.hurgeProxyLayout,
+        hurgeProxyGroupLayout = settings.hurgeProxyGroupLayout,
+        hurgeProxySort = settings.hurgeProxySort,
+        honkNativeApiPort = settings.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort,
+        atpdVpnAutoMode = settings.atpdVpnAutoMode,
+        atpdVpnTargetMode = settings.atpdVpnTargetMode.trim().ifEmpty { defaults.atpdVpnTargetMode },
+        atpdVpnFallbackMode = settings.atpdVpnFallbackMode.trim().ifEmpty { defaults.atpdVpnFallbackMode },
+        atpdVpnBypassRoutes = settings.atpdVpnBypassRoutes,
+        atpdTcpCongestion = normalizeAtpdTcpCongestion(settings.atpdTcpCongestion),
+        honkDialMode = normalizeHonkDialMode(settings.honkDialMode),
+        honkWanInterface = settings.honkWanInterface.trim().ifEmpty { defaults.honkWanInterface },
+        enableLocalDns = settings.enableLocalDns,
+        localProxyPort = settings.localProxyPort,
+        enableDynamicLocalProxyPort = settings.enableDynamicLocalProxyPort,
+        localProxyListenAllInterfaces = settings.localProxyListenAllInterfaces,
+        localProxyUsername = settings.localProxyUsername,
+        localProxyPassword = settings.localProxyPassword,
+        proxyRunning = false,
+        pluginProtocols = settings.pluginProtocols,
+        coreLogLevel = settings.coreLogLevel,
+        enableBroadcastControl = settings.enableBroadcastControl,
+        enableResourceAutoUpdate = settings.enableResourceAutoUpdate,
+        enableResourceCoreAutoUpdate = settings.enableResourceCoreAutoUpdate,
+        resourceAutoUpdateInterval = settings.resourceAutoUpdateInterval,
+        enableAppAutoUpdateCheck = settings.enableAppAutoUpdateCheck,
+        resourceFileSource = settings.resourceFileSource,
+        customResourceFileGeositeGoogleUrl = settings.customResourceFileGeositeGoogleUrl,
+        customResourceFileGeositeCnUrl = settings.customResourceFileGeositeCnUrl,
+        customResourceFileGeoipCnUrl = settings.customResourceFileGeoipCnUrl,
+        customResourceFileDirectCidrIpv4Url = settings.customResourceFileDirectCidrIpv4Url,
+        customResourceFileDirectCidrIpv6Url = settings.customResourceFileDirectCidrIpv6Url,
+        customResourceFiles = restoredCustomResourceFiles,
+        bundledRuleSetsInitialized = bundledRuleSetsInitialized,
+        nextCustomResourceFileId = nextId(
+            defaults.nextCustomResourceFileId,
+            restoredCustomResourceFiles.map(CustomResourceFileState::id),
+        ),
+        enableSniffer = settings.enableSniffer,
+        snifferProtocols = settings.snifferProtocols,
+        snifferTimeout = settings.snifferTimeout,
+        enableIpv6 = settings.enableIpv6,
+        enableIpv6Prefer = settings.enableIpv6Prefer,
+        enableFakeIp = settings.enableFakeIp,
+        dnsFakeIpRange = settings.dnsFakeIpRange,
+        storeFakeIp = settings.storeFakeIp,
+        dnsFinal = settings.dnsFinal,
+        routeDefaultDomainResolver = settings.routeDefaultDomainResolver,
+        dnsCacheCapacity = settings.dnsCacheCapacity,
+        dnsOptimisticCache = settings.dnsOptimisticCache,
+        dnsDisableCache = settings.dnsDisableCache,
+        dnsDisableExpire = settings.dnsDisableExpire,
+        dnsTimeout = settings.dnsTimeout,
+        dnsServers = dnsServers,
+        nextDnsServerId = nextId(defaults.nextDnsServerId, dnsServers.map { server -> server.id }),
+        dnsRules = dnsRules,
+        nextDnsRuleId = nextId(defaults.nextDnsRuleId, dnsRules.map { rule -> rule.id }),
+        enableRootBootScript = false,
+        externalInterfaces = settings.externalInterfaces,
+        ignoredInterfaces = settings.ignoredInterfaces,
+        serviceControl = normalizeServiceControlSettings(settings.serviceControl.toState()),
+        privateAddressCidrs = settings.privateAddressCidrs,
+        proxyAppListMode = settings.proxyAppListMode,
+        connectionTestUrl = settings.connectionTestUrl,
+        connectionTestConcurrent = settings.connectionTestConcurrent,
+        connectionTestTimeoutMillis = settings.connectionTestTimeoutMillis,
+        connectionTestUnifiedDelay = settings.connectionTestUnifiedDelay,
+        connectionTestIgnoreHandshakeTime = settings.connectionTestIgnoreHandshakeTime,
+        proxyAppListSelectedApps = proxyAppListSelectedApps,
+    ).withInitializedBundledRuleSets()
+        .withCanonicalManagedTagReferences()
+        .withRestoredGroupProxies()
+        .withCompatibleProxyAppListMode()
+        .withNormalizedConnectionTestSettings()
+}
+
+private fun AppState.withRestoredGroupProxies(): AppState {
+    val landingTags = outbounds.mapTo(mutableSetOf(), OutboundState::tag)
+    selectors.mapTo(landingTags, HurgeSelectorState::tag)
+    val detourTags = buildSet {
+        addAll(landingTags)
+        endpoints.mapTo(this, HurgeEndpointState::tag)
+        outboundGroups
+            .filter(OutboundGroupState::exposeSelector)
+            .mapTo(this) { group -> managedOutboundGroupSelectorTag(group.id, group.name) }
+        add(ManagedDirectOutboundTag)
+        add(ManagedGlobalSelectorTag)
+    }
+    val restoredGroups = outboundGroups.map { group ->
+        group.copy(
+            detour = group.detour.takeIf(detourTags::contains).orEmpty(),
+            landing = group.landing.takeIf(landingTags::contains).orEmpty(),
+        )
+    }
+    val landingGroupIds = restoredGroups.filter { it.landing.isNotEmpty() }.mapTo(mutableSetOf(), OutboundGroupState::id)
+    val landingMemberIds = outbounds.filter { it.groupId in landingGroupIds }.mapTo(mutableSetOf(), OutboundState::id)
+    return copy(
+        outboundGroups = restoredGroups,
+        selectorSelections = selectorSelections.filterKeys { tag ->
+            val identity = managedTagIdentityOrNull(tag)
+            identity?.kind != ManagedTagKind.OUTBOUND_GROUP_LANDING ||
+                (identity.id in landingMemberIds && (identity.key.isEmpty() || identity.key in landingTags))
+        },
+    )
+}
+
+private fun AppBackupOutboundGroup.toState(): OutboundGroupState =
+    OutboundGroupState(
+        id = id,
+        name = name,
+        url = url,
+        userAgent = userAgent,
+        detour = detour,
+        landing = landing,
+        aliasFilter = aliasFilter,
+        updateInterval = updateInterval,
+        requestHeaders = requestHeaders ?: legacySubscriptionRequestHeaders(hwid),
+        updateViaProxy = updateViaProxy,
+        ageSecretKey = ageSecretKey,
+        enabled = enabled,
+        exposeSelector = exposeSelector,
+        strictImport = strictImport,
+        lastUpdateAttemptAtMillis = lastUpdateAttemptAtMillis,
+        lastUpdatedAtMillis = lastUpdatedAtMillis,
+        lastUpdateStatus = OutboundGroupUpdateStatus.valueOf(lastUpdateStatus),
+        lastUpdateImportedCount = lastUpdateImportedCount,
+        lastUpdateSkippedCount = lastUpdateSkippedCount,
+        lastUpdateDuplicateCount = lastUpdateDuplicateCount,
+        consecutiveUpdateFailures = consecutiveUpdateFailures,
+        lastUpdateErrorSummary = lastUpdateErrorSummary,
+        subscriptionEtag = subscriptionEtag,
+        subscriptionLastModified = subscriptionLastModified,
+        subscriptionInfo = SubscriptionInfo(
+            uploadBytes = subscriptionUploadBytes.coerceAtLeast(0L),
+            downloadBytes = subscriptionDownloadBytes.coerceAtLeast(0L),
+            totalBytes = subscriptionTotalBytes.coerceAtLeast(0L),
+            expireAtSeconds = subscriptionExpireAtSeconds.coerceAtLeast(0L),
+        ),
+    )
+
+private fun AppBackupOutbound.toState(): OutboundState =
+    OutboundState(
+        id = id,
+        groupId = groupId,
+        remarks = remarks,
+        type = type,
+        json = json,
+    )
+
+private fun AppBackupEndpoint.toState(): HurgeEndpointState =
+    HurgeEndpointState(
+        id = id,
+        remarks = remarks,
+        type = type,
+        json = json,
+    )
+
+private fun AppBackupSelector.toState(groupIds: Set<Int>): HurgeSelectorState =
+    HurgeSelectorState(
+        id = id,
+        remarks = remarks,
+        outbounds = if (nodeNameRegex.isBlank()) outbounds else emptyList(),
+        default = default,
+        type = type,
+        url = url,
+        interval = interval,
+        tolerance = tolerance,
+        idleTimeout = idleTimeout,
+        interruptExistConnections = interruptExistConnections,
+        fallbackEnabled = fallbackEnabled,
+        fallbackMaxDelay = fallbackMaxDelay,
+        nodeNameRegex = nodeNameRegex,
+        matchOutboundGroupIds = matchOutboundGroupIds
+            ?.takeIf { nodeNameRegex.isNotBlank() }
+            ?.filter(groupIds::contains)
+            ?.distinct(),
+    )
+
+private fun AppBackupCustomResourceFile.toState(): CustomResourceFileState =
+    CustomResourceFileState(
+        id = id,
+        name = name,
+        url = url,
+    )
+
+private fun AppState.restoreWarnings(): List<AppBackupWarning> {
+    val availableOutbounds = selectableManagedOutbounds(this).mapTo(mutableSetOf()) { choice -> choice.tag }
+    val outboundReferences = buildList {
+        selectors.forEach { selector ->
+            addAll(selector.outbounds)
+            add(selector.default)
+        }
+        selectorSelections.forEach { (selector, outbound) ->
+            if (managedTagIdentityOrNull(selector)?.kind != ManagedTagKind.OUTBOUND_GROUP_LANDING) add(selector)
+            add(outbound)
+        }
+        add(routeFinal)
+        routeRules.forEach { rule -> addAll(rule.outboundReferences()) }
+        dnsServers.forEach { server -> add(server.detour) }
+    }
+    val missingOutboundCount = outboundReferences.countMissingManagedReferences(availableOutbounds)
+
+    val availableDnsServers = dnsServers.mapTo(mutableSetOf()) { server -> server.tag }
+        .apply { if (enableFakeIp) add(features.dns.ManagedFakeIpDnsTag) }
+    val dnsReferences = buildList {
+        add(dnsFinal)
+        add(routeDefaultDomainResolver)
+        dnsServers.forEach { server -> add(server.domainResolver) }
+        dnsRules.forEach { rule -> addAll(rule.dnsServerReferences(includeAction = true)) }
+        routeRules.forEach { rule -> addAll(rule.dnsConfigurationReferences()) }
+    }
+    val missingDnsServerCount = dnsReferences.countMissingManagedReferences(availableDnsServers)
+
+    val availableEndpoints = endpoints.mapTo(mutableSetOf()) { endpoint -> endpoint.tag }
+    val endpointReferences = buildList {
+        dnsServers.forEach { server -> add(server.endpoint) }
+        routeRules.forEach { rule -> addAll(rule.preferredByEndpointReferences()) }
+    }
+    val missingEndpointCount = endpointReferences.countMissingManagedReferences(availableEndpoints)
+
+    return buildList {
+        if (missingOutboundCount > 0) {
+            add(AppBackupWarning.MissingOutboundReferences(missingOutboundCount))
+        }
+        if (missingDnsServerCount > 0) {
+            add(AppBackupWarning.MissingDnsServerReferences(missingDnsServerCount))
+        }
+        if (missingEndpointCount > 0) {
+            add(AppBackupWarning.MissingEndpointReferences(missingEndpointCount))
+        }
+    }
+}
+
+private fun HurgeRouteRuleState.preferredByEndpointReferences(): List<String> =
+    buildList {
+        addAll(preferredBy)
+        logicalRules.forEach { rule -> addAll(rule.preferredByEndpointReferences()) }
+    }
+
+private fun HurgeRouteRuleState.outboundReferences(): List<String> =
+    buildList {
+        add(outbound)
+        logicalRules.forEach { rule -> addAll(rule.outboundReferences()) }
+    }
+
+private fun HurgeRouteRuleState.dnsConfigurationReferences(): List<String> =
+    if (type == app.HurgeRouteRuleTypeLogical) {
+        logicalRules.flatMap { it.dnsConfigurationReferences() }
+    } else {
+        (dnsServerAddress + dnsSearchDomain).map(::dnsConfigurationEntryTag)
+    }
+
+private fun HurgeDnsRuleState.dnsServerReferences(
+    includeAction: Boolean,
+): List<String> = buildList {
+    if (includeAction) {
+        when (action.trim()) {
+            "route", "evaluate" -> add(server)
+        }
+    }
+    if (type == HurgeDnsRuleTypeLogical) {
+        logicalRules.forEach { rule ->
+            addAll(rule.dnsServerReferences(includeAction = false))
+        }
+    } else {
+        matches
+            .filter { match -> match.field == "preferred_by" }
+            .forEach { match -> addAll(match.values) }
+        matches.filter { it.field in DnsConfigurationMatchFields }
+            .forEach { match -> addAll(match.values.map(::dnsConfigurationEntryTag)) }
+    }
+}
+
+private fun Iterable<String>.countMissingManagedReferences(availableTags: Set<String>): Int =
+    count { reference ->
+        val normalized = reference.trim()
+        isManagedHurgeTag(normalized) && normalized !in availableTags
+    }
+
+private fun nextId(defaultValue: Int, ids: List<Int>): Int =
+    maxOf(defaultValue, (ids.maxOrNull() ?: 0) + 1)
