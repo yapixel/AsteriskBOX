@@ -46,7 +46,7 @@ import features.resources.isBusy
 import features.resources.resourceAutoUpdateIntervalMillis
 import features.resources.runtime.AndroidResourceFileDownloadCancellation
 import features.resources.runtime.ResourceAutoUpdateScheduler
-import features.singbox.HomeWorldMapRepository
+import midori.radar.ui.preloadMidoriWorldMap
 import features.subscription.runtime.AndroidSubscriptionPreparer
 import features.subscription.runtime.AndroidSubscriptionScheduleGateway
 import features.subscription.runtime.SubscriptionScheduler
@@ -347,7 +347,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         AndroidCoreLogRepository.initialize(applicationContext)
         AndroidCoreLogRepository.attachRuntime(honkRuntime)
         appScope.launch(Dispatchers.IO) {
-            val _ = runCatching { HomeWorldMapRepository.load(applicationContext) }
+            val _ = runCatching { preloadMidoriWorldMap(applicationContext) }
             val _ = runCatching { HomeGeoIpCountryIndex.load(applicationContext) }
             val _ = runCatching { HomeFlowCityGeoCache.load(applicationContext) }
         }

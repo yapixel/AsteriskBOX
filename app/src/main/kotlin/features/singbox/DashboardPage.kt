@@ -108,12 +108,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import midori.radar.ui.MidoriRadarMap
+import midori.radar.ui.RadarCountryFlow
+import midori.radar.ui.RadarSystemVpnMode
+import midori.radar.ui.rememberMidoriRadarMapCameraController
 import ui.LocalSystemBarOverride
 import ui.components.AsteriskScaffold
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
 import ui.layout.pageContentPaddingWithCutout
 import ui.layout.pageListPadding
+import ui.theme.LocalReduceMotion
 import kotlin.time.Duration.Companion.milliseconds
 
 private data class HomeTrafficPresentation(
@@ -405,7 +410,9 @@ fun SingBoxDashboardPage(
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var radarCenterInRoot by remember { mutableStateOf(Offset.Unspecified) }
     var radarOuterRadiusPx by remember { mutableFloatStateOf(0f) }
-    val radarCamera = rememberHomeRadarMapCameraController()
+    val radarCamera = rememberMidoriRadarMapCameraController()
+    val darkTheme = isInDarkTheme()
+    val reduceMotion = LocalReduceMotion.current
     val cardsExploreAlpha by animateFloatAsState(
         targetValue = if (radarCamera.isDragging) 0.22f else 1f,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
@@ -422,10 +429,26 @@ fun SingBoxDashboardPage(
         monitoringOverviewState.proxyFlows,
     ) {
         if (appState.proxyRunning && !systemVpnState.usesSystemVpnExit) {
-            monitoringOverviewState.proxyFlows
+            monitoringOverviewState.proxyFlows.map { flow ->
+                RadarCountryFlow(
+                    countryCode = flow.countryCode,
+                    connectionCount = flow.connectionCount,
+                    weight = flow.weight,
+                    city = flow.city,
+                    latitude = flow.latitude,
+                    longitude = flow.longitude,
+                    outboundDominant = flow.outboundDominant,
+                )
+            }
         } else {
             emptyList()
         }
+    }
+    val radarVpnMode = when (systemVpnState.mode) {
+        HomeSystemVpnMode.None -> RadarSystemVpnMode.None
+        HomeSystemVpnMode.EndpointBypass -> RadarSystemVpnMode.EndpointBypass
+        HomeSystemVpnMode.VpnExit -> RadarSystemVpnMode.VpnExit
+        HomeSystemVpnMode.VpnUpstream -> RadarSystemVpnMode.VpnUpstream
     }
     Box(
         modifier = Modifier
@@ -441,7 +464,7 @@ fun SingBoxDashboardPage(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        HomeRadarMapBackdrop(
+        MidoriRadarMap(
             centerOffset = {
                 if (radarCenterInRoot.isUnspecified) {
                     Offset.Unspecified
@@ -451,12 +474,14 @@ fun SingBoxDashboardPage(
             },
             outerRadiusPx = { radarOuterRadiusPx },
             running = appState.proxyRunning,
-            systemVpnMode = systemVpnState.mode,
+            systemVpnMode = radarVpnMode,
             exitCountryCode = monitoringOverviewState.exitCountryCode,
             exitLatitude = monitoringOverviewState.exitLatitude,
             exitLongitude = monitoringOverviewState.exitLongitude,
             proxyFlows = visibleProxyFlows,
             cameraController = radarCamera,
+            darkTheme = darkTheme,
+            reduceMotion = reduceMotion,
             modifier = Modifier.matchParentSize(),
         )
         AsteriskScaffold(
