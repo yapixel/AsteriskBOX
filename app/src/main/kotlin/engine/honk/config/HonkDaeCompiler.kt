@@ -241,18 +241,33 @@ internal object HonkDaeCompiler {
 
         val entries = mutableListOf<CompiledNode>()
         val tagByRef = mutableMapOf<String, String>()
+        val tagByCanonicalUri = mutableMapOf<String, String>()
 
         for (outbound in sortedOutbounds) {
             val baseTag = HonkDaeQuoting.sanitizeNodeTag(outbound.remarks, fallback = "node_${outbound.id}")
             when (val result = HonkShareLinkEncoder.encode(outbound, displayTag = baseTag)) {
                 is ShareLinkEncodeResult.Supported -> {
-                    val uniqueTag = allocateUniqueName(baseTag, usedGlobalNames)
+                    val canonicalUri = result.uri.substringBefore('#')
+                    val existingTag = tagByCanonicalUri[canonicalUri]
                     val managed = managedOutboundTag(outbound.id, outbound.remarks)
+                    if (existingTag != null) {
+                        tagByRef[managed] = existingTag
+                        tagByRef.putIfAbsent(outbound.remarks, existingTag)
+                        diagnostics += HonkCompileDiagnostic.Warning(
+                            code = "duplicate_outbound_omitted",
+                            message = "Outbound has identical endpoint/credentials to '$existingTag' and was deduplicated for honk.",
+                            sourceTag = outbound.remarks.ifBlank { "outbound_${outbound.id}" },
+                        )
+                        continue
+                    }
+                    val uniqueTag = allocateUniqueName(baseTag, usedGlobalNames)
+                    val uniqueUri = if ('#' in result.uri) "$canonicalUri#$uniqueTag" else result.uri
+                    tagByCanonicalUri[canonicalUri] = uniqueTag
                     entries += CompiledNode(
                         id = outbound.id,
                         groupId = outbound.groupId,
                         tag = uniqueTag,
-                        shareUri = result.uri,
+                        shareUri = uniqueUri,
                         managedTag = managed,
                         rawRemarks = outbound.remarks,
                     )

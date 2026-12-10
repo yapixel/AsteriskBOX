@@ -646,4 +646,34 @@ class HonkDaeCompilerTest {
         assertFalse(result.daeText.contains("packetEncoding=packetaddr"))
         assertTrue(result.diagnostics.any { it.code == "outbound_option_omitted" })
     }
+
+    @Test
+    fun deduplicatesIdenticalOutboundEndpointsToPreventDuplicateHonkNodeIds() {
+        val banner1 = OutboundEntity(
+            id = 1,
+            position = 0,
+            groupId = 1,
+            remarks = "Traffic Info",
+            type = "socks",
+            json = """{"type":"socks","server":"192.0.2.99","server_port":1080}""",
+        )
+        val banner2 = OutboundEntity(
+            id = 2,
+            position = 1,
+            groupId = 1,
+            remarks = "Expire Info",
+            type = "socks",
+            json = """{"type":"socks","server":"192.0.2.99","server_port":1080}""",
+        )
+        val result = HonkDaeCompiler.compile(
+            state = PersistedAppState(outbounds = listOf(banner1, banner2)),
+            apiPort = 9527,
+            apiSecret = "secret-token-12345678",
+            enableGoogleVpnMode = false,
+        )
+
+        assertTrue(result.daeText.contains("Traffic_Info: 'socks5://192.0.2.99:1080#Traffic_Info'"))
+        assertFalse(result.daeText.contains("Expire_Info:"))
+        assertTrue(result.diagnostics.any { it.code == "duplicate_outbound_omitted" })
+    }
 }
