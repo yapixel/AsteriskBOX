@@ -26,11 +26,17 @@ class AtpdSupervisorController(
             command = buildCheckedCommand("start", configPath),
         )
 
-    suspend fun stop(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> =
-        execAtpdCommand(
-            action = "stop",
+    suspend fun stop(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> = runCatching {
+        val result = rootShell.exec(
             command = buildSingleCommand("stop", configPath),
+            options = ShellExecOptions(logFailure = false),
         )
+        // Exit code 2 means no PID file (daemon is already stopped).
+        check(result.errno == 0 || result.errno == 2) {
+            val detail = AtpdSecretRedactor.redact(result.stderr.ifBlank { result.stdout }).trim()
+            "atpd stop failed (exit=${result.errno})" + if (detail.isNotEmpty()) ": $detail" else ""
+        }
+    }
 
     suspend fun reload(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> =
         execAtpdCommand(

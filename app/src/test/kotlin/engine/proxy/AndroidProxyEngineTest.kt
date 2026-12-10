@@ -123,11 +123,13 @@ class AndroidProxyEngineTest {
             portInUseChecker = { true },
         )
 
-        val result = engine.start(
-            ProxyEngineStartRequest(
-                appState = AppState(honkNativeApiPort = 9080, honkNativeApiSecret = Secret),
-            ),
-        )
+        val result = runCatching {
+            engine.start(
+                ProxyEngineStartRequest(
+                    appState = AppState(honkNativeApiPort = 9080, honkNativeApiSecret = Secret),
+                ),
+            )
+        }
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("9080"))
         assertEquals(0, shell.count(" start --config"))
