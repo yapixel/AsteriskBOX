@@ -44,6 +44,7 @@ internal class AndroidProxyEngine(
     private val publisher: AtpdPublisher,
     private val honkRuntime: HonkRuntimeRepository,
     private val defaultApiSecretProvider: () -> String,
+    private val resourceDirProvider: () -> String? = { null },
 ) : ProxyLifecycleLock {
     constructor(
         context: Context,
@@ -57,6 +58,9 @@ internal class AndroidProxyEngine(
         publisher = publisher,
         honkRuntime = honkRuntime,
         defaultApiSecretProvider = settingsPreferences::getOrCreateHonkNativeApiSecret,
+        resourceDirProvider = {
+            features.resources.runtime.AndroidResourceFileStore(context.applicationContext).dataDir.absolutePath
+        },
     )
 
     private val operationMutex = Mutex()
@@ -150,6 +154,7 @@ internal class AndroidProxyEngine(
                             atpConfContent = compiled.atpConf,
                             honkConfContent = compiled.honkConf,
                             installBootScript = resolvedState.enableRootBootScript,
+                            resourceDir = resolveResourceDirOrNull(),
                         ),
                     ).getOrThrow()
                 }
@@ -190,6 +195,7 @@ internal class AndroidProxyEngine(
                 atpConfContent = compiled.atpConf,
                 honkConfContent = compiled.honkConf,
                 installBootScript = resolvedState.enableRootBootScript,
+                resourceDir = resolveResourceDirOrNull(),
             ),
         ).getOrThrow()
 
@@ -271,6 +277,7 @@ internal class AndroidProxyEngine(
                 atpConfContent = compiled.atpConf,
                 honkConfContent = compiled.honkConf,
                 installBootScript = resolvedState.enableRootBootScript,
+                resourceDir = resolveResourceDirOrNull(),
             ),
         ).getOrThrow()
 
@@ -434,6 +441,9 @@ internal class AndroidProxyEngine(
             }
         }
     }
+
+    private fun resolveResourceDirOrNull(): String? =
+        runCatching { resourceDirProvider() }.getOrNull()
 
     private fun requireNativeLibDir(): String {
         val dir = nativeLibDirProvider()

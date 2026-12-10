@@ -17,6 +17,7 @@ data class AtpdPublishRequest(
     val atpConfContent: String,
     val honkConfContent: String,
     val installBootScript: Boolean? = null,
+    val resourceDir: String? = null,
 ) {
     override fun toString(): String {
         return "AtpdPublishRequest(" +
@@ -69,6 +70,7 @@ class AtpdPublisher(
             honkExpectedSha = honkSha,
             atpConfContent = request.atpConfContent,
             honkConfContent = request.honkConfContent,
+            resourceDir = request.resourceDir,
         )
 
         val result = rootShell.exec(
@@ -145,6 +147,7 @@ class AtpdPublisher(
         honkExpectedSha: String,
         atpConfContent: String,
         honkConfContent: String,
+        resourceDir: String? = null,
     ): String = buildString {
         appendLine("(")
         appendLine("set -eu")
@@ -195,6 +198,21 @@ class AtpdPublisher(
             targetPath = AtpdRuntimePaths.HONK_CONF,
             content = honkConfContent,
         )
+        if (!resourceDir.isNullOrBlank()) {
+            for (assetName in listOf("geosite.dat", "geoip.dat")) {
+                val srcFile = File(resourceDir, assetName)
+                if (srcFile.isFile && srcFile.canRead()) {
+                    val srcPath = srcFile.absolutePath.shellQuote()
+                    val dstDataPath = "${AtpdRuntimePaths.DATA_DIR}/$assetName".shellQuote()
+                    val dstRootPath = "${AtpdRuntimePaths.ROOT_DIR}/$assetName".shellQuote()
+                    val tmpAsset = "${AtpdRuntimePaths.DATA_DIR}/.$assetName.tmp".shellQuote()
+                    appendLine("cp -f $srcPath $tmpAsset")
+                    appendLine("chmod 0644 $tmpAsset")
+                    appendLine("mv -f $tmpAsset $dstDataPath")
+                    appendLine("ln -sf $dstDataPath $dstRootPath")
+                }
+            }
+        }
 
         appendLine("printf 'atpd_updated=%s\\nhonk_updated=%s\\n' \"\$atpd_updated\" \"\$honk_updated\"")
         appendLine(")")
