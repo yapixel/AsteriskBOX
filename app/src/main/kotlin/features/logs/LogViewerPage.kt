@@ -341,7 +341,7 @@ private fun LogViewerPage(
                             scope.launch {
                                 onClear()
                                 repository.clear()
-                                logEntries = emptyList()
+                                repoEntries = emptyList()
                             }
                         },
                     )
