@@ -1565,9 +1565,9 @@
     <string name="settings_honk_native_api_port_summary">用于实时遥测与热重载的本地回环（127.0.0.1）端口</string>
     <string name="settings_honk_mcp_remote_access">允许内网与 Tailscale 远程控制（MCP）</string>
     <string name="settings_honk_mcp_remote_access_summary">免密开放私网网卡与 Tailscale 接入，自动拦截公网连接</string>
-    <string name="settings_honk_mcp_copy_config">复制 honk-mcp 配置</string>
-    <string name="settings_honk_mcp_copy_config_summary">复制端口 %1$d 的 config.toml 配置模板</string>
-    <string name="settings_honk_mcp_copied">已复制 honk-mcp 配置模板</string>
+    <string name="settings_honk_mcp_copy_config">复制内置 MCP 配置</string>
+    <string name="settings_honk_mcp_copy_config_summary">复制端口 %1$d 的 Streamable HTTP（/mcp）JSON 模板</string>
+    <string name="settings_honk_mcp_copied">已复制内置 MCP 配置模板</string>
     <string name="settings_atpd_supervisor">守护进程与 Google VPN</string>
     <string name="settings_atpd_boot_script_summary">写入 /data/adb/service.d/hurge_start.sh 以实现开机自启</string>
     <string name="settings_atpd_vpn_auto_mode">Google VPN 自动切换</string>

@@ -435,16 +435,19 @@ private fun SettingsContent(
                     },
                     onCopyMcpConfig = {
                         val snippet = """
-                            default_device = "hurge"
-
-                            [devices.hurge]
-                            url = "http://<tailscale-or-lan-ip>:$resolvedApiPort"
+                            {
+                              "mcpServers": {
+                                "hurge": {
+                                  "url": "http://<tailscale-or-lan-ip>:$resolvedApiPort/mcp"
+                                }
+                              }
+                            }
                         """.trimIndent()
                         val clipboard = context.getSystemService(
                             android.content.ClipboardManager::class.java,
                         )
                         clipboard?.setPrimaryClip(
-                            android.content.ClipData.newPlainText("honk-mcp config.toml", snippet),
+                            android.content.ClipData.newPlainText("Hurge MCP config", snippet),
                         )
                         services.appScope.launch {
                             tipNotifier.show(
