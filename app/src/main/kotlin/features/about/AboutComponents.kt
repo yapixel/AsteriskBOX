@@ -45,7 +45,7 @@ internal fun AboutIdentityHeader(
         projectName = ProjectInfo.PROJECT_NAME,
         versionName = ProjectInfo.VERSION_NAME,
         versionCode = ProjectInfo.VERSION_CODE,
-        singBoxVersion = ProjectInfo.SING_BOX_VERSION,
+        honkVersion = ProjectInfo.HONK_VERSION,
     )
     Column(
         modifier = modifier
@@ -117,7 +117,7 @@ internal fun AboutRuntimeSection(
         modifier = modifier.fillMaxWidth(),
         title = stringResource(R.string.about_runtime),
     ) {
-        AboutRuntimeRow("sing-box", ProjectInfo.SING_BOX_VERSION, Icons.Rounded.Router)
+        AboutRuntimeRow("honk", ProjectInfo.HONK_VERSION, Icons.Rounded.Router)
     }
 }
 

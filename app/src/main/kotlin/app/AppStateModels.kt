@@ -3,6 +3,9 @@
 
 package app
 
+import engine.atpd.AtpConfigSettings
+import engine.atpd.TcpCongestionMode
+import engine.honk.config.HonkCompileOptions
 import engine.network.NetworkDefaults
 import androidx.compose.runtime.Stable
 import features.resources.ResourceFileDirectCidrIpv4Name
@@ -231,6 +234,65 @@ data class SingBoxRouteRuleState(
 )
 
 const val DefaultOutboundSubscriptionUserAgent = "sing-box"
+
+const val DefaultHonkNativeApiPort = 9527
+const val DefaultAtpdVpnTargetMode = "Google VPN"
+const val DefaultAtpdVpnFallbackMode = "Rule"
+const val DefaultAtpdTcpCongestion = "auto"
+const val DefaultHonkDialMode = "domain++"
+const val DefaultHonkWanInterface = "auto"
+
+val SupportedHonkDialModes = listOf("ip", "domain", "domain+", "domain++")
+val SupportedAtpdTcpCongestionModes = listOf("auto", "bbr3", "bbr", "cubic", "off")
+
+internal fun normalizeAtpdTcpCongestion(value: String): String =
+    TcpCongestionMode.fromConfigValue(value)?.configValue ?: DefaultAtpdTcpCongestion
+
+internal fun normalizeHonkDialMode(value: String): String {
+    val normalized = value.trim().lowercase()
+    return if (normalized in SupportedHonkDialModes) normalized else DefaultHonkDialMode
+}
+
+internal fun normalizeHonkLogLevel(value: String): String =
+    when (value.trim().lowercase()) {
+        "trace", "debug", "info", "warn", "error" -> value.trim().lowercase()
+        "warning" -> "warn"
+        "panic", "fatal" -> "error"
+        else -> "info"
+    }
+
+internal fun AppState.honkModeName(): String = when (singBoxMode) {
+    app.modes.SingBoxModeGlobal -> "Global"
+    app.modes.SingBoxModeDirect -> "Direct"
+    else -> "Rule"
+}
+
+internal fun AppState.toAtpConfigSettings(
+    resolvedApiSecret: String = honkNativeApiSecret,
+): AtpConfigSettings = AtpConfigSettings(
+    coreType = "honk",
+    apiPort = honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort,
+    apiSecret = resolvedApiSecret,
+    vpnAutoMode = atpdVpnAutoMode,
+    vpnTargetMode = atpdVpnTargetMode.trim().ifEmpty { DefaultAtpdVpnTargetMode },
+    vpnFallbackMode = atpdVpnFallbackMode.trim().ifEmpty { DefaultAtpdVpnFallbackMode },
+    vpnBypassRoutes = atpdVpnBypassRoutes.map(String::trim).filter(String::isNotEmpty),
+    tcpCongestion = normalizeAtpdTcpCongestion(atpdTcpCongestion),
+)
+
+internal fun AppState.toHonkCompileOptions(): HonkCompileOptions =
+    HonkCompileOptions(
+        wanInterface = honkWanInterface.trim().ifEmpty { DefaultHonkWanInterface },
+        logLevel = normalizeHonkLogLevel(coreLogLevel),
+        dialMode = normalizeHonkDialMode(honkDialMode),
+        tcpCheckUrl = connectionTestUrl.trim().ifEmpty { "https://www.gstatic.com/generate_204" },
+        ipVersionPrefer = when {
+            !enableIpv6 -> 4
+            enableIpv6Prefer -> 6
+            else -> null
+        },
+        defaultFallbackOutbound = routeFinal.trim().takeIf(String::isNotEmpty),
+    )
 
 enum class ResourceFileKind(
     val fileName: String,

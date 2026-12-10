@@ -31,9 +31,9 @@ internal fun buildAboutIdentityState(
     projectName: String,
     versionName: String,
     versionCode: Int,
-    singBoxVersion: String,
+    honkVersion: String,
 ): AboutIdentityState = AboutIdentityState(
     projectName = projectName,
     versionLabel = "v$versionName ($versionCode)",
-    runtimeSummary = "sing-box $singBoxVersion",
+    runtimeSummary = "honk $honkVersion",
 )

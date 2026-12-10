@@ -6,12 +6,11 @@ package app.effects
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import app.AppState
-import app.modes.isRootRunMode
 import data.AndroidAppStateStore
+import engine.atpd.AtpdSecretRedactor
+import engine.proxy.AndroidProxyEngine
 import engine.proxy.withResolvedDynamicLocalProxyPort
 import features.logs.AndroidAppLogger
-import features.settings.usecase.RootBootScriptResult
-import features.settings.usecase.RootBootScriptUseCase
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -19,9 +18,9 @@ import kotlinx.coroutines.flow.map
 @Composable
 internal fun RootBootScriptSynchronizer(
     stateStore: AndroidAppStateStore,
-    rootBootScriptUseCase: RootBootScriptUseCase,
+    proxyEngine: AndroidProxyEngine,
 ) {
-    LaunchedEffect(stateStore, rootBootScriptUseCase) {
+    LaunchedEffect(stateStore, proxyEngine) {
         stateStore.state
             .map { state -> state.toRootBootScriptRefresh() }
             .distinctUntilChanged { previous, next -> previous.signature == next.signature }
@@ -34,23 +33,22 @@ internal fun RootBootScriptSynchronizer(
                     }
                     return@collect
                 }
-                if (!state.enableRootBootScript || !state.runMode.isRootRunMode()) {
+                if (!state.enableRootBootScript) {
                     return@collect
                 }
-                when (
-                    val result = rootBootScriptUseCase.refresh(state) {
-                        val currentState = stateStore.state.value
-                        currentState.enableRootBootScript &&
-                            currentState.runMode.isRootRunMode() &&
-                            currentState.toRootBootScriptRefresh().signature == refresh.signature
-                    }
+                val current = stateStore.state.value
+                if (
+                    !current.enableRootBootScript ||
+                    current.toRootBootScriptRefresh().signature != refresh.signature
                 ) {
-                    RootBootScriptResult.Success -> Unit
-                    RootBootScriptResult.RootUnavailable -> AndroidAppLogger.warn(
+                    return@collect
+                }
+                proxyEngine.syncBootScript(state).onFailure { error ->
+                    val detail = AtpdSecretRedactor.redact(error.message.orEmpty())
+                    AndroidAppLogger.warn(
                         LogTag,
-                        "Skipped ROOT boot script refresh because root access is unavailable",
+                        "Skipped Hurge boot script refresh: $detail",
                     )
-                    is RootBootScriptResult.Failed -> Unit
                 }
             }
     }
@@ -73,7 +71,6 @@ private fun AppState.toRootBootScriptRefresh(): RootBootScriptRefresh {
             singBoxProxyGroupLayout = 0,
             singBoxProxySort = 0,
             proxyRunning = false,
-            enableTrafficStatsNotification = false,
             nextCustomResourceFileId = 0,
         ),
     )

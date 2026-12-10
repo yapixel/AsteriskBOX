@@ -12,16 +12,10 @@ import app.modes.OutboundListLayoutAuto
 import app.modes.OutboundListSortDefault
 import app.modes.ProxyAppListModeGlobal
 import app.modes.RunModeEbpf
-import app.modes.isRootRunMode
-import app.modes.supportsAppListEnhancement
 import app.modes.SingBoxModeRule
 import app.modes.SingBoxProxyGroupLayoutTabs
 import app.modes.SingBoxProxyLayoutAuto
 import app.modes.SingBoxProxySortDefault
-import engine.singbox.DefaultSingBoxControlPort
-import engine.singbox.DefaultEbpfLocalDataPlane
-import engine.singbox.DefaultEbpfSharedDataPlane
-import engine.singbox.DefaultEbpfDnsMode
 import engine.singbox.DefaultSingBoxDnsCacheCapacity
 import engine.singbox.DefaultSingBoxDnsFinal
 import engine.singbox.DefaultSingBoxDnsRules
@@ -32,8 +26,6 @@ import engine.singbox.DefaultSingBoxRouteDefaultDomainResolver
 import engine.singbox.DefaultSingBoxRouteRules
 import engine.singbox.DefaultSingBoxSnifferProtocols
 import engine.singbox.DefaultSingBoxSnifferTimeout
-import engine.root.RootModeEngine
-import engine.vpn.VpnDefaults
 import features.resources.ResourceFileSourceDefault
 import features.settings.DefaultConnectionTestConcurrent
 import features.settings.DefaultConnectionTestIgnoreHandshakeTime
@@ -82,8 +74,15 @@ data class AppState(
     val singBoxProxyLayout: Int = SingBoxProxyLayoutAuto,
     val singBoxProxyGroupLayout: Int = SingBoxProxyGroupLayoutTabs,
     val singBoxProxySort: Int = SingBoxProxySortDefault,
-    val singBoxControlPort: String = DefaultSingBoxControlPort.toString(),
-    val singBoxControlSecret: String = "",
+    val honkNativeApiPort: Int = DefaultHonkNativeApiPort,
+    val honkNativeApiSecret: String = "",
+    val atpdVpnAutoMode: Boolean = true,
+    val atpdVpnTargetMode: String = DefaultAtpdVpnTargetMode,
+    val atpdVpnFallbackMode: String = DefaultAtpdVpnFallbackMode,
+    val atpdVpnBypassRoutes: List<String> = emptyList(),
+    val atpdTcpCongestion: String = DefaultAtpdTcpCongestion,
+    val honkDialMode: String = DefaultHonkDialMode,
+    val honkWanInterface: String = DefaultHonkWanInterface,
     val enableLocalDns: Boolean = true,
 
     val localProxyPort: String = "10810",
@@ -91,10 +90,6 @@ data class AppState(
     val localProxyListenAllInterfaces: Boolean = false,
     val localProxyUsername: String = "",
     val localProxyPassword: String = "",
-    val tunMtu: String = VpnDefaults.MTU.toString(),
-    val tunVpnDns: String = VpnDefaults.IPV4_DNS,
-    val tunIpv4Cidr: String = VpnDefaults.IPV4_CIDR,
-    val tunIpv6Cidr: String = VpnDefaults.IPV6_CIDR,
 
     val proxyRunning: Boolean = false,
 
@@ -115,7 +110,6 @@ data class AppState(
     /** Protocols the core also implements that run through their plugin instead. */
     val pluginProtocols: List<String> = emptyList(),
     val coreLogLevel: String = DefaultSingBoxLogLevel,
-    val enableTrafficStatsNotification: Boolean = false,
     val enableBroadcastControl: Boolean = false,
     val enableResourceAutoUpdate: Boolean = false,
     val enableResourceCoreAutoUpdate: Boolean = false,
@@ -155,29 +149,11 @@ data class AppState(
     val nextDnsRuleId: Int =
         (DefaultSingBoxDnsRules.maxOfOrNull(SingBoxDnsRuleState::id) ?: 0) + 1,
 
-    val transparentProxyPort: String = RootModeEngine.DefaultTproxyPort.toString(),
     val enableRootBootScript: Boolean = false,
-    val enableAppListEnhancement: Boolean = false,
-    val enableRootEbpfRules: Boolean = false,
-    val enableRootEbpfDirectCidrBypass: Boolean = true,
-    val enableRootEbpfPrivateAddressBypass: Boolean = false,
-    val ebpfLocalDataPlane: String = DefaultEbpfLocalDataPlane,
-    val ebpfSharedDataPlane: String = DefaultEbpfSharedDataPlane,
-    val ebpfLocalDnsMode: String = DefaultEbpfDnsMode,
-    val ebpfSharedDnsMode: String = DefaultEbpfDnsMode,
-    val tunBypassRuleSetTags: List<String> = emptyList(),
-    val ebpfEndpointConnectedBypassEnabled: Boolean = false,
-    val ebpfEndpointConnectedBypassIpCidr: List<String> = emptyList(),
-    val ebpfEndpointConnectedBypassPort: List<String> = emptyList(),
-    val ebpfLocalBypassIpCidr: List<String> = emptyList(),
-    val ebpfLocalBypassPort: List<String> = emptyList(),
-    val enableRootIpv6Disabler: Boolean = false,
 
     val serviceControl: ServiceControlSettings = ServiceControlSettings(),
 
     val externalInterfaces: List<String> = emptyList(),
-    val tunSharedNetworkInterfaces: List<String> = emptyList(),
-    val dynamicVpnTetheringBypass: Boolean = true,
     val ignoredInterfaces: List<String> = emptyList(),
     val privateAddressCidrs: List<String> = emptyList(),
 
@@ -190,7 +166,25 @@ data class AppState(
 
     val proxyAppListMode: Int = ProxyAppListModeGlobal,
     val proxyAppListSelectedApps: List<String> = emptyList(),
-)
+) {
+    override fun toString(): String {
+        val redactedApiSecret = if (honkNativeApiSecret.isEmpty()) "<empty>" else "<redacted>"
+        val redactedProxyPass = if (localProxyPassword.isEmpty()) "<empty>" else "<redacted>"
+        return "AppState(" +
+            "proxyRunning=$proxyRunning, " +
+            "singBoxMode=$singBoxMode, " +
+            "honkNativeApiPort=$honkNativeApiPort, " +
+            "honkNativeApiSecret=$redactedApiSecret, " +
+            "localProxyPassword=$redactedProxyPass, " +
+            "atpdVpnAutoMode=$atpdVpnAutoMode, " +
+            "atpdVpnTargetMode=$atpdVpnTargetMode, " +
+            "atpdVpnFallbackMode=$atpdVpnFallbackMode, " +
+            "atpdTcpCongestion=$atpdTcpCongestion, " +
+            "honkDialMode=$honkDialMode, " +
+            "honkWanInterface=$honkWanInterface" +
+            ")"
+    }
+}
 
 val AppState.effectiveLocalDnsEnabled: Boolean
     get() = enableLocalDns
@@ -281,6 +275,19 @@ internal fun AppState.runtimeConfigChangedFrom(previous: AppState): Boolean {
         storeFakeIp != previous.storeFakeIp ||
         storeDns != previous.storeDns ||
         connectionTestUnifiedDelay != previous.connectionTestUnifiedDelay ||
+        honkNativeApiPort != previous.honkNativeApiPort ||
+        honkNativeApiSecret != previous.honkNativeApiSecret ||
+        atpdVpnAutoMode != previous.atpdVpnAutoMode ||
+        atpdVpnTargetMode != previous.atpdVpnTargetMode ||
+        atpdVpnFallbackMode != previous.atpdVpnFallbackMode ||
+        atpdVpnBypassRoutes != previous.atpdVpnBypassRoutes ||
+        atpdTcpCongestion != previous.atpdTcpCongestion ||
+        honkDialMode != previous.honkDialMode ||
+        honkWanInterface != previous.honkWanInterface ||
+        coreLogLevel != previous.coreLogLevel ||
+        enableIpv6 != previous.enableIpv6 ||
+        enableIpv6Prefer != previous.enableIpv6Prefer ||
+        connectionTestUrl != previous.connectionTestUrl ||
         dnsServers != previous.dnsServers ||
         dnsRules != previous.dnsRules
 }
@@ -307,20 +314,13 @@ internal fun AppState.withSettledConfigRestart(previous: AppState): AppState {
 }
 
 val AppState.rootIpv6DataPathEnabled: Boolean
-    get() = enableIpv6 || (effectiveLocalDnsEnabled && !enableRootIpv6Disabler)
+    get() = enableIpv6 || effectiveLocalDnsEnabled
 
 val AppState.effectiveFakeIpEnabled: Boolean
     get() = effectiveLocalDnsEnabled && enableFakeIp
 
 val AppState.requiresGlobalProxyAppMode: Boolean
-    get() = runMode.isRootRunMode() && effectiveFakeIpEnabled &&
-        !(enableAppListEnhancement && runMode.supportsAppListEnhancement())
+    get() = false
 
-internal fun AppState.withCompatibleProxyAppListMode(): AppState {
-    val normalized = withIpv4FakeIpSettings()
-    return if (normalized.requiresGlobalProxyAppMode && normalized.proxyAppListMode != ProxyAppListModeGlobal) {
-        normalized.copy(proxyAppListMode = ProxyAppListModeGlobal)
-    } else {
-        normalized
-    }
-}
+internal fun AppState.withCompatibleProxyAppListMode(): AppState =
+    withIpv4FakeIpSettings()

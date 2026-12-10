@@ -3,7 +3,6 @@
 
 package app.effects
 
-import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -11,55 +10,85 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.DefaultAtpdVpnTargetMode
 import app.modes.SingBoxModeDirect
 import data.AndroidAppStateStore
-import engine.singbox.config.APP_DIRECT_OUTBOUND
-import engine.singbox.config.APP_GLOBAL_SELECTOR
-import engine.singbox.runtime.SingBoxRuntimeRepository
-import engine.singbox.runtime.SingBoxRuntimeState
-import features.singbox.activeSingBoxNodeTag
-import kotlinx.coroutines.flow.StateFlow
+import engine.atpd.AtpdRuntimeStatus
+import engine.honk.runtime.HonkGroupSummary
+import engine.honk.runtime.HonkProbeRequest
+import engine.honk.runtime.HonkProbeTarget
+import engine.honk.runtime.HonkRuntimeModeResponse
+import engine.honk.runtime.HonkRuntimeRepository
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
 /**
- * Probes the first testable active node on home entry and resume. Home visibility only gates
- * new probes; an already started probe finishes across navigation and selector changes.
- * Group batches and foreground lifecycle still may cancel it.
+ * Probes the first active proxy node via `honk` Native API on home entry and resume when proxy
+ * routing is active and neither Direct nor Google VPN bypass mode is engaged.
  */
 @Composable
 internal fun NodeDelayAutoProbe(
     stateStore: AndroidAppStateStore,
-    singBoxRuntime: SingBoxRuntimeRepository,
+    honkRuntime: HonkRuntimeRepository,
     homeVisible: Boolean,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestHomeVisible = rememberUpdatedState(homeVisible)
-    LaunchedEffect(lifecycleOwner, stateStore, singBoxRuntime) {
+    LaunchedEffect(lifecycleOwner, stateStore, honkRuntime) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow { latestHomeVisible.value }.collect { visible ->
                 if (!visible) return@collect
-                val revision = singBoxRuntime.state.value.proxySelectionRevision
-                val tag = singBoxRuntime.state.awaitResumeProbeNode(revision) {
-                    stateStore.state.value.singBoxMode
-                } ?: return@collect
+                val nodeId = combine(
+                    honkRuntime.status,
+                    honkRuntime.modeState,
+                    honkRuntime.groups,
+                    stateStore.state,
+                ) { status, modeState, groups, appState ->
+                    activeResumeProbeNodeId(
+                        proxyRunning = appState.proxyRunning,
+                        singBoxMode = appState.singBoxMode,
+                        atpdStatus = status,
+                        modeState = modeState,
+                        groups = groups,
+                    )
+                }.first { candidate -> candidate != null } ?: return@collect
+
                 if (!latestHomeVisible.value) return@collect
-                singBoxRuntime.probeProxyDelay(stateStore.state.value, tag, SystemClock.elapsedRealtime())
+                honkRuntime.probeDelay(
+                    HonkProbeRequest(target = HonkProbeTarget.node(nodeId)),
+                )
             }
         }
     }
 }
 
-internal suspend fun StateFlow<SingBoxRuntimeState>.awaitResumeProbeNode(
-    selectionRevision: Long,
-    fallbackMode: () -> Int,
+internal fun activeResumeProbeNodeId(
+    proxyRunning: Boolean,
+    singBoxMode: Int,
+    atpdStatus: AtpdRuntimeStatus,
+    modeState: HonkRuntimeModeResponse?,
+    groups: List<HonkGroupSummary>,
 ): String? {
-    val runtime = first {
-        it.proxySelectionRevision != selectionRevision || it.activeProbeNode(fallbackMode()) != null
+    if (!proxyRunning || !atpdStatus.coreRunning || !atpdStatus.apiReady || atpdStatus.vpnActive) {
+        return null
     }
-    return if (runtime.proxySelectionRevision != selectionRevision) null else runtime.activeProbeNode(fallbackMode())
-}
-
-internal fun SingBoxRuntimeState.activeProbeNode(fallbackMode: Int): String? {
-    if (!running || fallbackMode == SingBoxModeDirect) return null
-    return activeSingBoxNodeTag(proxies)?.takeUnless { it == APP_DIRECT_OUTBOUND || it == APP_GLOBAL_SELECTOR }
+    if (singBoxMode == SingBoxModeDirect) {
+        return null
+    }
+    val activeMode = modeState?.mode?.takeIf(String::isNotBlank) ?: atpdStatus.currentMode
+    if (
+        activeMode.equals("Direct", ignoreCase = true) ||
+        activeMode.equals(DefaultAtpdVpnTargetMode, ignoreCase = true)
+    ) {
+        return null
+    }
+    return groups.firstNotNullOfOrNull { group ->
+        group.selection?.tcpMemberId
+            ?.trim()
+            ?.takeIf { member ->
+                member.isNotEmpty() &&
+                    !member.equals("direct", ignoreCase = true) &&
+                    !member.equals("block", ignoreCase = true)
+            }
+    }
 }

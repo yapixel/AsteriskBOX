@@ -8,18 +8,23 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import app.AppState
-import app.modes.normalizeNetworkActivityStyle
+import app.DefaultAtpdVpnFallbackMode
+import app.DefaultAtpdVpnTargetMode
+import app.DefaultHonkWanInterface
 import app.modes.normalizeMainSwitchLocation
 import app.modes.normalizeNavigationBarStyle
-import features.settings.withNormalizedConnectionTestSettings
-import features.settings.servicecontrol.ServiceControlSchedule
+import app.modes.normalizeNetworkActivityStyle
+import app.modes.normalizeRunMode
+import app.normalizeAtpdTcpCongestion
+import app.normalizeHonkDialMode
 import features.settings.servicecontrol.ServiceControlKeyguard
+import features.settings.servicecontrol.ServiceControlSchedule
 import features.settings.servicecontrol.ServiceControlSettings
 import features.settings.servicecontrol.ServiceControlWifi
 import features.settings.servicecontrol.ServiceControlWifiRule
-import app.modes.normalizeRunMode
 import features.settings.servicecontrol.normalizeServiceControlSettings
-import engine.singbox.normalizedEbpfLocalDataPlane
+import features.settings.withNormalizedConnectionTestSettings
+import java.security.SecureRandom
 import java.util.UUID
 
 internal class AppSettingsPreferences(
@@ -45,6 +50,25 @@ internal class AppSettingsPreferences(
         }
     }
 
+    @SuppressLint("UseKtx")
+    fun getOrCreateHonkNativeApiSecret(): String {
+        synchronized(HonkApiSecretLock) {
+            preferences.getString(KeyHonkNativeApiSecret, null)
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf(HonkApiSecretRegex::matches)
+                ?.let { return it }
+
+            val bytes = ByteArray(16)
+            SecureRandom().nextBytes(bytes)
+            val generated = bytes.toHexString()
+            check(preferences.edit().putString(KeyHonkNativeApiSecret, generated).commit()) {
+                "Failed to persist honk Native API secret"
+            }
+            return generated
+        }
+    }
+
     fun loadHiddenOutboundGroupSelectorIds(): Set<Int> =
         preferences.getStringList(KeyHiddenOutboundGroupSelectorIds, emptyList())
             .mapNotNull(String::toIntOrNull)
@@ -52,7 +76,7 @@ internal class AppSettingsPreferences(
 
     fun load(): AppState {
         val defaults = AppState()
-        val singBoxControlSecret = ""
+        val apiSecret = getOrCreateHonkNativeApiSecret()
         return defaults.copy(
             colorMode = preferences.getInt(KeyColorMode, defaults.colorMode),
             networkActivityStyle = normalizeNetworkActivityStyle(
@@ -126,8 +150,39 @@ internal class AppSettingsPreferences(
                 KeySingBoxProxySort,
                 defaults.singBoxProxySort,
             ),
-            singBoxControlPort = defaults.singBoxControlPort,
-            singBoxControlSecret = singBoxControlSecret,
+            honkNativeApiPort = preferences.getInt(
+                KeyHonkNativeApiPort,
+                defaults.honkNativeApiPort,
+            ).takeIf { it in 1..65535 } ?: defaults.honkNativeApiPort,
+            honkNativeApiSecret = apiSecret,
+            atpdVpnAutoMode = preferences.getBoolean(
+                KeyAtpdVpnAutoMode,
+                defaults.atpdVpnAutoMode,
+            ),
+            atpdVpnTargetMode = (preferences.getString(
+                KeyAtpdVpnTargetMode,
+                defaults.atpdVpnTargetMode,
+            ) ?: defaults.atpdVpnTargetMode).trim().ifEmpty { DefaultAtpdVpnTargetMode },
+            atpdVpnFallbackMode = (preferences.getString(
+                KeyAtpdVpnFallbackMode,
+                defaults.atpdVpnFallbackMode,
+            ) ?: defaults.atpdVpnFallbackMode).trim().ifEmpty { DefaultAtpdVpnFallbackMode },
+            atpdVpnBypassRoutes = preferences.getStringList(
+                KeyAtpdVpnBypassRoutes,
+                defaults.atpdVpnBypassRoutes,
+            ),
+            atpdTcpCongestion = normalizeAtpdTcpCongestion(
+                preferences.getString(KeyAtpdTcpCongestion, defaults.atpdTcpCongestion)
+                    ?: defaults.atpdTcpCongestion,
+            ),
+            honkDialMode = normalizeHonkDialMode(
+                preferences.getString(KeyHonkDialMode, defaults.honkDialMode)
+                    ?: defaults.honkDialMode,
+            ),
+            honkWanInterface = (preferences.getString(
+                KeyHonkWanInterface,
+                defaults.honkWanInterface,
+            ) ?: defaults.honkWanInterface).trim().ifEmpty { DefaultHonkWanInterface },
             enableLocalDns = preferences.getBoolean(KeyEnableLocalDns, defaults.enableLocalDns),
             localProxyPort = preferences.getString(KeyLocalProxyPort, defaults.localProxyPort)
                 ?: defaults.localProxyPort,
@@ -147,33 +202,33 @@ internal class AppSettingsPreferences(
                 KeyLocalProxyPassword,
                 defaults.localProxyPassword,
             ) ?: defaults.localProxyPassword,
-            tunMtu = preferences.getString(KeyTunMtu, defaults.tunMtu) ?: defaults.tunMtu,
-            tunVpnDns = preferences.getString(KeyTunVpnDns, defaults.tunVpnDns)
-                ?: defaults.tunVpnDns,
-            tunIpv4Cidr = preferences.getString(KeyTunIpv4Cidr, defaults.tunIpv4Cidr)
-                ?: defaults.tunIpv4Cidr,
-            tunIpv6Cidr = preferences.getString(KeyTunIpv6Cidr, defaults.tunIpv6Cidr)
-                ?: defaults.tunIpv6Cidr,
-            enableConfigOverrideScript = preferences.getBoolean(KeyEnableConfigOverrideScript, defaults.enableConfigOverrideScript),
-            configOverrideScript = preferences.getString(KeyConfigOverrideScript, defaults.configOverrideScript) ?: defaults.configOverrideScript,
+            enableConfigOverrideScript = preferences.getBoolean(
+                KeyEnableConfigOverrideScript,
+                defaults.enableConfigOverrideScript,
+            ),
+            configOverrideScript = preferences.getString(
+                KeyConfigOverrideScript,
+                defaults.configOverrideScript,
+            ) ?: defaults.configOverrideScript,
             pluginProtocols = preferences.getStringList(KeyPluginProtocols, defaults.pluginProtocols),
             coreLogLevel = preferences.getString(KeyCoreLogLevel, defaults.coreLogLevel)
                 ?: defaults.coreLogLevel,
-            enableTrafficStatsNotification = preferences.getBoolean(
-                KeyEnableTrafficStatsNotification,
-                defaults.enableTrafficStatsNotification,
-            ),
             enableBroadcastControl = preferences.getBoolean(
                 KeyEnableBroadcastControl,
                 defaults.enableBroadcastControl,
             ),
-            enableResourceAutoUpdate = preferences.getBoolean(KeyEnableResourceAutoUpdate, defaults.enableResourceAutoUpdate),
+            enableResourceAutoUpdate = preferences.getBoolean(
+                KeyEnableResourceAutoUpdate,
+                defaults.enableResourceAutoUpdate,
+            ),
             enableResourceCoreAutoUpdate = preferences.getBoolean(
                 KeyEnableResourceCoreAutoUpdate,
                 defaults.enableResourceCoreAutoUpdate,
             ),
-            resourceAutoUpdateInterval = preferences.getString(KeyResourceAutoUpdateInterval, defaults.resourceAutoUpdateInterval)
-                ?: defaults.resourceAutoUpdateInterval,
+            resourceAutoUpdateInterval = preferences.getString(
+                KeyResourceAutoUpdateInterval,
+                defaults.resourceAutoUpdateInterval,
+            ) ?: defaults.resourceAutoUpdateInterval,
             enableAppAutoUpdateCheck = preferences.getBoolean(
                 KeyEnableAppAutoUpdateCheck,
                 defaults.enableAppAutoUpdateCheck,
@@ -242,80 +297,14 @@ internal class AppSettingsPreferences(
                 ?: defaults.dnsFakeIpRange,
             storeFakeIp = preferences.getBoolean(KeyStoreFakeIp, defaults.storeFakeIp),
             storeDns = preferences.getBoolean(KeyStoreDns, defaults.storeDns),
-            transparentProxyPort = preferences.getString(
-                KeyTransparentProxyPort,
-                defaults.transparentProxyPort,
-            ) ?: defaults.transparentProxyPort,
-            enableAppListEnhancement = preferences.getBoolean(KeyEnableAppListEnhancement, defaults.enableAppListEnhancement),
             enableRootBootScript = preferences.getBoolean(
                 KeyEnableRootBootScript,
                 defaults.enableRootBootScript,
-            ),
-            enableRootEbpfRules = preferences.getBoolean(
-                KeyEnableRootEbpfRules,
-                defaults.enableRootEbpfRules,
-            ),
-            enableRootEbpfDirectCidrBypass = preferences.getBoolean(
-                KeyEnableRootEbpfDirectCidrBypass,
-                defaults.enableRootEbpfDirectCidrBypass,
-            ),
-            ebpfLocalDataPlane = (preferences.getString(KeyEbpfLocalDataPlane, defaults.ebpfLocalDataPlane)
-                ?: defaults.ebpfLocalDataPlane).normalizedEbpfLocalDataPlane(),
-            enableRootEbpfPrivateAddressBypass = preferences.getBoolean(
-                KeyEnableRootEbpfPrivateAddressBypass,
-                defaults.enableRootEbpfPrivateAddressBypass,
-            ),
-            ebpfSharedDataPlane = preferences.getString(KeyEbpfSharedDataPlane, defaults.ebpfSharedDataPlane) ?: defaults.ebpfSharedDataPlane,
-            ebpfLocalDnsMode = preferences.getString(KeyEbpfLocalDnsMode, defaults.ebpfLocalDnsMode) ?: defaults.ebpfLocalDnsMode,
-            ebpfSharedDnsMode = preferences.getString(KeyEbpfSharedDnsMode, defaults.ebpfSharedDnsMode) ?: defaults.ebpfSharedDnsMode,
-            tunBypassRuleSetTags = preferences.getStringList(
-                if (preferences.contains(KeyTunBypassRuleSetTags)) {
-                    KeyTunBypassRuleSetTags
-                } else {
-                    LegacyKeyEbpfBypassRuleSetTags
-                },
-                defaults.tunBypassRuleSetTags,
-            ),
-            ebpfEndpointConnectedBypassEnabled = preferences.getBoolean(
-                KeyEbpfEndpointConnectedBypassEnabled,
-                defaults.ebpfEndpointConnectedBypassEnabled,
-            ),
-            ebpfEndpointConnectedBypassIpCidr = preferences.getStringList(
-                KeyEbpfEndpointConnectedBypassIpCidr,
-                defaults.ebpfEndpointConnectedBypassIpCidr,
-            ),
-            ebpfEndpointConnectedBypassPort = preferences.getStringList(
-                KeyEbpfEndpointConnectedBypassPort,
-                defaults.ebpfEndpointConnectedBypassPort,
-            ),
-            ebpfLocalBypassIpCidr = preferences.getStringList(
-                KeyEbpfLocalBypassIpCidr,
-                defaults.ebpfLocalBypassIpCidr,
-            ),
-            ebpfLocalBypassPort = preferences.getStringList(
-                KeyEbpfLocalBypassPort,
-                defaults.ebpfLocalBypassPort,
-            ),
-            enableRootIpv6Disabler = preferences.getBoolean(
-                KeyEnableRootIpv6Disabler,
-                defaults.enableRootIpv6Disabler,
             ),
             serviceControl = preferences.getServiceControl(defaults.serviceControl),
             externalInterfaces = preferences.getStringList(
                 KeyExternalInterfaces,
                 defaults.externalInterfaces,
-            ),
-            tunSharedNetworkInterfaces = preferences.getStringList(
-                if (preferences.contains(KeyTunSharedNetworkInterfaces)) {
-                    KeyTunSharedNetworkInterfaces
-                } else {
-                    LegacyKeyEbpfSharedNetworkInterfaces
-                },
-                defaults.tunSharedNetworkInterfaces,
-            ),
-            dynamicVpnTetheringBypass = preferences.getBoolean(
-                KeyDynamicVpnTetheringBypass,
-                defaults.dynamicVpnTetheringBypass,
             ),
             ignoredInterfaces = preferences.getStringList(
                 KeyIgnoredInterfaces,
@@ -460,7 +449,6 @@ internal class AppSettingsPreferences(
     ): Map<String, String> {
         return getString(key, null)?.let(StringMapJson::decode) ?: defaultValue
     }
-
 }
 
 private const val PreferencesName = "asteriskbox_settings"
@@ -493,23 +481,25 @@ internal const val KeySingBoxMode = "sing_box_mode"
 internal const val KeySingBoxProxyLayout = "sing_box_proxy_layout"
 internal const val KeySingBoxProxyGroupLayout = "sing_box_proxy_group_layout"
 internal const val KeySingBoxProxySort = "sing_box_proxy_sort"
-internal const val KeySingBoxControlPort = "sing_box_control_port"
-internal const val KeySingBoxControlSecret = "sing_box_control_secret"
+internal const val KeyHonkNativeApiPort = "honk_native_api_port"
+internal const val KeyHonkNativeApiSecret = "honk_native_api_secret"
+internal const val KeyAtpdVpnAutoMode = "atpd_vpn_auto_mode"
+internal const val KeyAtpdVpnTargetMode = "atpd_vpn_target_mode"
+internal const val KeyAtpdVpnFallbackMode = "atpd_vpn_fallback_mode"
+internal const val KeyAtpdVpnBypassRoutes = "atpd_vpn_bypass_routes"
+internal const val KeyAtpdTcpCongestion = "atpd_tcp_congestion"
+internal const val KeyHonkDialMode = "honk_dial_mode"
+internal const val KeyHonkWanInterface = "honk_wan_interface"
 internal const val KeyEnableLocalDns = "enable_local_dns"
 internal const val KeyLocalProxyPort = "local_proxy_port"
 internal const val KeyEnableDynamicLocalProxyPort = "enable_dynamic_local_proxy_port"
 internal const val KeyLocalProxyListenAllInterfaces = "local_proxy_listen_all_interfaces"
 internal const val KeyLocalProxyUsername = "local_proxy_username"
 internal const val KeyLocalProxyPassword = "local_proxy_password"
-internal const val KeyTunMtu = "tun_mtu"
-internal const val KeyTunVpnDns = "tun_vpn_dns"
-internal const val KeyTunIpv4Cidr = "tun_ipv4_cidr"
-internal const val KeyTunIpv6Cidr = "tun_ipv6_cidr"
 internal const val KeyEnableConfigOverrideScript = "enable_config_override_script"
 internal const val KeyConfigOverrideScript = "config_override_script"
 internal const val KeyPluginProtocols = "plugin_protocols"
 internal const val KeyCoreLogLevel = "core_log_level"
-internal const val KeyEnableTrafficStatsNotification = "enable_traffic_stats_notification"
 internal const val KeyEnableBroadcastControl = "enable_broadcast_control"
 internal const val KeyEnableResourceAutoUpdate = "enable_resource_auto_update"
 internal const val KeyEnableResourceCoreAutoUpdate = "enable_resource_core_auto_update"
@@ -540,24 +530,7 @@ internal const val KeyEnableFakeIp = "enable_fake_ip"
 internal const val KeyDnsFakeIpRange = "dns_fake_ip_range"
 internal const val KeyStoreFakeIp = "store_fake_ip"
 internal const val KeyStoreDns = "store_dns"
-internal const val KeyTransparentProxyPort = "transparent_proxy_port"
 internal const val KeyEnableRootBootScript = "enable_root_boot_script"
-internal const val KeyEnableAppListEnhancement = "enable_app_list_enhancement"
-internal const val KeyEnableRootEbpfRules = "enable_root_ebpf_rules"
-internal const val KeyEnableRootEbpfDirectCidrBypass = "enable_root_ebpf_direct_cidr_bypass"
-internal const val KeyEnableRootEbpfPrivateAddressBypass = "enable_root_ebpf_private_address_bypass"
-internal const val KeyEbpfLocalDataPlane = "ebpf_local_data_plane"
-internal const val KeyEbpfSharedDataPlane = "ebpf_shared_data_plane"
-internal const val KeyEbpfLocalDnsMode = "ebpf_local_dns_mode"
-internal const val KeyEbpfSharedDnsMode = "ebpf_shared_dns_mode"
-internal const val KeyTunBypassRuleSetTags = "tun_bypass_rule_set_tags"
-private const val LegacyKeyEbpfBypassRuleSetTags = "ebpf_bypass_rule_set_tags"
-internal const val KeyEbpfEndpointConnectedBypassEnabled = "ebpf_endpoint_connected_bypass_enabled"
-internal const val KeyEbpfEndpointConnectedBypassIpCidr = "ebpf_endpoint_connected_bypass_ip_cidr"
-internal const val KeyEbpfEndpointConnectedBypassPort = "ebpf_endpoint_connected_bypass_port"
-internal const val KeyEbpfLocalBypassIpCidr = "ebpf_local_bypass_ip_cidr"
-internal const val KeyEbpfLocalBypassPort = "ebpf_local_bypass_port"
-internal const val KeyEnableRootIpv6Disabler = "enable_root_ipv6_disabler"
 internal const val KeyServiceControlEnabled = "service_control_enabled"
 internal const val KeyServiceControlScheduleEnabled = "service_control_schedule_enabled"
 internal const val KeyServiceControlScheduleStartCron = "service_control_schedule_start_cron"
@@ -576,9 +549,6 @@ internal const val KeyServiceControlWifiDisconnectStopEnabled = "service_control
 internal const val KeyServiceControlWifiDisconnectStopSsids = "service_control_wifi_disconnect_stop_ssids"
 internal const val KeyServiceControlWifiDisconnectStopBssids = "service_control_wifi_disconnect_stop_bssids"
 internal const val KeyExternalInterfaces = "external_interfaces"
-internal const val KeyTunSharedNetworkInterfaces = "tun_shared_network_interfaces"
-internal const val KeyDynamicVpnTetheringBypass = "dynamic_vpn_tethering_bypass"
-private const val LegacyKeyEbpfSharedNetworkInterfaces = "ebpf_shared_network_interfaces"
 internal const val KeyIgnoredInterfaces = "ignored_interfaces"
 internal const val KeyPrivateAddressCidrs = "private_address_cidrs"
 internal const val KeyProxyAppListMode = "proxy_app_list_mode"
@@ -592,13 +562,11 @@ internal const val KeyConnectionTestUnifiedDelay = "connection_test_unified_dela
 internal const val KeyConnectionTestIgnoreHandshakeTime = "connection_test_ignore_handshake_time"
 
 private val SubscriptionHwidLock = Any()
+private val HonkApiSecretLock = Any()
+private val HonkApiSecretRegex = Regex("^[0-9a-f]{32}$")
 
 internal const val KeyServiceControlKeyguardEnabled = "service_control_keyguard_enabled"
-
 internal const val KeyServiceControlKeyguardLockStart = "service_control_keyguard_lock_start"
-
 internal const val KeyServiceControlKeyguardLockStop = "service_control_keyguard_lock_stop"
-
 internal const val KeyServiceControlKeyguardUnlockStart = "service_control_keyguard_unlock_start"
-
 internal const val KeyServiceControlKeyguardUnlockStop = "service_control_keyguard_unlock_stop"

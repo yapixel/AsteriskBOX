@@ -3,16 +3,8 @@
 
 package engine.proxy
 
-import android.content.Intent
 import app.AppState
-import engine.root.runtime.model.RootRuntimeOwner
-import engine.root.runtime.model.RootRuntimeSnapshot
-
-/** Asks the user for VPN consent; returns whether it was granted. */
-typealias VpnPermissionRequester = suspend (Intent) -> Boolean
-
-/** Used by entry points that cannot show the system VPN consent dialog. */
-val DenyVpnPermission: VpnPermissionRequester = { false }
+import engine.atpd.AtpdRuntimeStatus
 
 internal data class ProxyEngineStartRequest(
     val appState: AppState,
@@ -20,19 +12,8 @@ internal data class ProxyEngineStartRequest(
 
 data class ProxyEngineStatus(
     val running: Boolean,
-    val runMode: Int? = null,
+    val apiReady: Boolean = false,
+    val vpnBypassActive: Boolean = false,
+    val atpdStatus: AtpdRuntimeStatus? = null,
     val appState: AppState? = null,
-    val rootSnapshot: RootRuntimeSnapshot? = null,
-) {
-    companion object {
-        fun fromRootSnapshot(
-            localOwner: RootRuntimeOwner,
-            runMode: Int,
-            snapshot: RootRuntimeSnapshot,
-        ): ProxyEngineStatus = ProxyEngineStatus(
-            running = snapshot.owner == localOwner && snapshot.running,
-            runMode = runMode,
-            rootSnapshot = snapshot,
-        )
-    }
-}
+)

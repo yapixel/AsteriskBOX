@@ -14,18 +14,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.AppState
-import features.settings.servicecontrol.ServiceControlSettings
-import app.modes.isRootRunMode
 import data.AndroidAppStateStore
+import engine.atpd.AtpdRuntimeStatus
+import engine.honk.runtime.HonkRuntimeRepository
 import engine.proxy.AndroidProxyEngine
 import engine.proxy.ProxyEngineStatus
 import features.logs.AndroidAppLogger
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.isActive
 import kotlin.coroutines.cancellation.CancellationException
 
 @Composable
@@ -51,65 +53,61 @@ internal fun ProxyStatusSynchronizer(
         observeProxyStatus(
             states = stateStore.state,
             readStatus = { snapshot ->
-                runCatching { proxyEngine.status(snapshot.runMode, snapshot) }.getOrNull()
+                runCatching { proxyEngine.status(snapshot) }.getOrNull()
             },
             updateAppState = updateAppState,
         )
     }
 }
 
-internal suspend fun observeRootProxyStatus(
+/**
+ * Periodically polls `atpd` status while UI/overlay observation is active so unexpected exits
+ * and Google VPN auto-mode transitions (`vpn_active`) stay reflected in [AppState] and
+ * [HonkRuntimeRepository].
+ */
+internal suspend fun observeProxyStatusWatch(
     stateStore: AndroidAppStateStore,
     proxyEngine: AndroidProxyEngine,
+    honkRuntime: HonkRuntimeRepository,
     updateAppState: ((AppState) -> AppState) -> Unit,
 ) {
     combine(
-        stateStore.state,
-        proxyEngine.rootStatusWatchGeneration,
-    ) { state, runtimeGeneration ->
-        state.rootStatusWatchTarget(runtimeGeneration)
+        stateStore.state.distinctUntilChangedBy { state ->
+            Triple(state.proxyRunning, state.honkNativeApiPort, state.honkNativeApiSecret)
+        },
+        proxyEngine.statusWatchGeneration,
+    ) { state, generation ->
+        StatusWatchTarget(
+            expectedRunning = state.proxyRunning,
+            runtimeGeneration = generation,
+        )
     }
         .distinctUntilChanged()
-        .collectLatest { target ->
-            if (target == null) return@collectLatest
-            fun applyStatus(status: ProxyEngineStatus) {
-                updateAppState { state ->
-                    reduceObservedProxyStatus(
-                        currentState = state,
-                        target = target,
-                        status = status,
-                        currentRuntimeGeneration = proxyEngine.rootStatusWatchGeneration.value,
-                    )
-                }
-            }
-            while (true) {
-                try {
-                    proxyEngine.observeRootStatus(target.runMode).collect { status -> applyStatus(status) }
+        .collectLatest { _ ->
+            while (currentCoroutineContext().isActive) {
+                val snapshot = stateStore.state.value
+                val status = try {
+                    proxyEngine.status(snapshot)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
-                    AndroidAppLogger.warn(
-                        ProxyStatusWatchLogTag,
-                        "asteriskd status watch failed",
-                        error,
-                    )
+                    AndroidAppLogger.warn(ProxyStatusWatchLogTag, "atpd status poll failed", error)
+                    null
                 }
-                val snapshot = stateStore.state.value
-                if (snapshot.rootStatusWatchTarget(proxyEngine.rootStatusWatchGeneration.value) == target) {
-                    val status = try {
-                        proxyEngine.status(target.runMode, snapshot)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        null
+                if (status != null) {
+                    updateAppState { currentState ->
+                        currentState.withSynchronizedProxyStatus(status)
                     }
-                    status?.let(::applyStatus)
+                    val observed = status.atpdStatus
+                    val previous = honkRuntime.status.value
+                    if (observed != null && observed.hasMeaningfulChangeFrom(previous)) {
+                        runCatching { honkRuntime.refreshStatus() }
+                            .onFailure { error ->
+                                if (error is CancellationException) throw error
+                            }
+                    }
                 }
-                val currentTarget = stateStore.state.value.rootStatusWatchTarget(
-                    proxyEngine.rootStatusWatchGeneration.value,
-                )
-                if (!target.expectedRunning || currentTarget != target) break
-                delay(RootStatusWatchRetryMillis)
+                delay(ProxyStatusWatchPollMillis)
             }
         }
 }
@@ -120,9 +118,8 @@ internal suspend fun observeProxyStatus(
     updateAppState: (((AppState) -> AppState) -> Unit),
 ) {
     states
-        .distinctUntilChangedBy { state -> state.runMode to state.proxyRunning }
+        .distinctUntilChangedBy { state -> state.proxyRunning }
         .collect { snapshot ->
-            if (snapshot.rootStatusWatchTarget() != null) return@collect
             synchronizeProxyStatus(
                 currentState = { snapshot },
                 readStatus = readStatus,
@@ -137,11 +134,9 @@ internal suspend fun synchronizeProxyStatus(
     updateAppState: (((AppState) -> AppState) -> Unit),
 ): Boolean {
     val snapshot = currentState()
-    // Every run mode is probed: `proxyRunning` is not persisted, and the VPN Service runs in its
-    // own process, so a tunnel that outlived this process must be discovered here.
     val status = readStatus(snapshot) ?: return false
     updateAppState { state ->
-        if (state.runMode != snapshot.runMode || state.proxyRunning != snapshot.proxyRunning) {
+        if (state.proxyRunning != snapshot.proxyRunning) {
             return@updateAppState state
         }
         state.withSynchronizedProxyStatus(status)
@@ -149,46 +144,27 @@ internal suspend fun synchronizeProxyStatus(
     return true
 }
 
-internal data class RootStatusWatchTarget(
-    val runMode: Int,
-    val serviceControl: ServiceControlSettings,
+internal fun AppState.withSynchronizedProxyStatus(status: ProxyEngineStatus): AppState {
+    return if (proxyRunning == status.running) {
+        this
+    } else {
+        copy(proxyRunning = status.running)
+    }
+}
+
+private fun AtpdRuntimeStatus.hasMeaningfulChangeFrom(previous: AtpdRuntimeStatus): Boolean =
+    daemonRunning != previous.daemonRunning ||
+        daemonPid != previous.daemonPid ||
+        coreRunning != previous.coreRunning ||
+        corePid != previous.corePid ||
+        apiReady != previous.apiReady ||
+        vpnActive != previous.vpnActive ||
+        currentMode != previous.currentMode
+
+private data class StatusWatchTarget(
     val expectedRunning: Boolean,
     val runtimeGeneration: Long,
 )
 
-internal fun AppState.rootStatusWatchTarget(runtimeGeneration: Long = 0L): RootStatusWatchTarget? {
-    if (!runMode.isRootRunMode() || (!serviceControl.enabled && !proxyRunning)) return null
-    return RootStatusWatchTarget(
-        runMode = runMode,
-        serviceControl = serviceControl,
-        expectedRunning = proxyRunning,
-        runtimeGeneration = runtimeGeneration,
-    )
-}
-
-internal fun reduceObservedProxyStatus(
-    currentState: AppState,
-    target: RootStatusWatchTarget,
-    status: ProxyEngineStatus,
-    currentRuntimeGeneration: Long = target.runtimeGeneration,
-): AppState {
-    if (currentState.rootStatusWatchTarget(currentRuntimeGeneration) != target) return currentState
-    return currentState.withSynchronizedProxyStatus(status)
-}
-
-private fun AppState.withSynchronizedProxyStatus(status: ProxyEngineStatus): AppState {
-    val synchronizedRunMode = status.runMode
-        ?.takeIf { status.running && it.isRootRunMode() }
-        ?: runMode
-    return if (proxyRunning == status.running && runMode == synchronizedRunMode) {
-        this
-    } else {
-        copy(
-            runMode = synchronizedRunMode,
-            proxyRunning = status.running,
-        )
-    }
-}
-
-private const val RootStatusWatchRetryMillis = 5_000L
+private const val ProxyStatusWatchPollMillis = 4_000L
 private const val ProxyStatusWatchLogTag = "ProxyStatusSynchronizer"

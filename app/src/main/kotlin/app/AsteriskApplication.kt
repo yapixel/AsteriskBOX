@@ -3,89 +3,91 @@
 
 package app
 
-import features.resources.runtime.ResourceAutoUpdateScheduler
-import features.resources.resourceAutoUpdateIntervalMillis
-import features.resources.ResourceFileUseCase
-import features.resources.ResourceFileUpdateCoordinator
-import features.resources.ResourceFileUpdateRequest
-import features.resources.runtime.AndroidResourceFileDownloadCancellation
 import android.app.Application
-import features.home.HomeServiceOperationState
+import androidx.compose.runtime.snapshotFlow
 import app.effects.AppActivityForegroundTracker
-import app.effects.observeRootProxyStatus
+import app.effects.RunningConfigurationApplier
 import app.effects.SingBoxRuntimeLifecycleCoordinator
-import data.AndroidAppStateStore
-import data.AppSettingsPreferences
-import engine.singbox.config.validateSingBoxRuntimeConfiguration
-import features.outbound.parseOutboundImportContent
-import features.outbound.singBoxOutboundConfigFormatter
-import features.outbound.AndroidOutboundPinger
-import features.outbound.OutboundListProjectionCache
-import features.outbound.OutboundCommandResult
-import features.outbound.OutboundPingRuntimeRepository
-import features.outbound.OutboundRepository
-import features.outbound.OutboundStateGateway
-import features.logs.AndroidAppLogger
-import features.monitoring.MonitoringRepository
-import features.monitoring.overlay.ConnectionMonitorOverlay
-import features.logs.AndroidCoreLogRepository
-import features.logs.AndroidAsteriskdLogRepository
-import features.logs.AndroidLogcatRepository
-import features.subscription.runtime.AndroidSubscriptionPreparer
-import features.subscription.runtime.AndroidSubscriptionScheduleGateway
-import features.subscription.runtime.SubscriptionScheduler
-import features.subscription.usecase.toSubscriptionFetchOptions
-import features.subscription.usecase.OutboundSubscriptionUpdater
-import features.subscription.usecase.SubscriptionStateGateway
-import features.subscription.usecase.prepareSubscription
-import features.subscription.usecase.SubscriptionInstallConfigUseCase
+import app.effects.observeProxyStatusWatch
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import system.AndroidAppIconFetcher
-import engine.singbox.runtime.SingBoxRuntimeRepository
+import data.AndroidAppStateStore
+import data.AppSettingsPreferences
+import data.toPersistedAppState
+import engine.atpd.AtpConfigCompiler
+import engine.atpd.AtpdPublisher
+import engine.atpd.AtpdSupervisorController
+import engine.honk.config.HonkCompileDiagnostic
+import engine.honk.config.HonkDaeCompiler
+import engine.honk.runtime.HonkRuntimeRepository
 import engine.proxy.AndroidProxyEngine
-import app.effects.RunningConfigurationApplier
-import androidx.compose.runtime.snapshotFlow
 import engine.proxy.ProxyServiceResult
 import engine.proxy.ProxyServiceUseCase
 import features.home.HomeFlowCityGeoCache
 import features.home.HomeGeoIpCountryIndex
 import features.home.HomeServiceOperation
-import features.singbox.HomeWorldMapRepository
+import features.home.HomeServiceOperationState
+import features.logs.AndroidAppLogger
+import features.logs.AndroidCoreLogRepository
+import features.logs.AndroidLogcatRepository
+import features.monitoring.MonitoringRepository
+import features.monitoring.overlay.ConnectionMonitorOverlay
+import features.outbound.AndroidOutboundPinger
+import features.outbound.OutboundCommandResult
+import features.outbound.OutboundListProjectionCache
+import features.outbound.OutboundPingRuntimeRepository
+import features.outbound.OutboundRepository
+import features.outbound.OutboundStateGateway
+import features.outbound.PassthroughSingBoxOutboundConfigFormatter
+import features.outbound.parseOutboundImportContent
+import features.resources.ResourceFileUpdateCoordinator
+import features.resources.ResourceFileUpdateRequest
 import features.resources.ResourceFileUpdateResult
+import features.resources.ResourceFileUseCase
 import features.resources.isBusy
+import features.resources.resourceAutoUpdateIntervalMillis
+import features.resources.runtime.AndroidResourceFileDownloadCancellation
+import features.resources.runtime.ResourceAutoUpdateScheduler
+import features.singbox.HomeWorldMapRepository
+import features.subscription.runtime.AndroidSubscriptionPreparer
+import features.subscription.runtime.AndroidSubscriptionScheduleGateway
+import features.subscription.runtime.SubscriptionScheduler
+import features.subscription.usecase.OutboundSubscriptionUpdater
+import features.subscription.usecase.SubscriptionInstallConfigUseCase
+import features.subscription.usecase.SubscriptionStateGateway
+import features.subscription.usecase.prepareSubscription
+import features.subscription.usecase.toSubscriptionFetchOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import ui.feedback.AndroidToastTipNotifier
-import engine.proxy.VpnTetheringRelayManager
-import engine.root.runtime.RootSupervisorController
-import engine.root.runtime.applyTunVpnYield
-import app.modes.RunModeTun
-import engine.stats.SingBoxTrafficStatsNotificationService
-import engine.stats.SingBoxTrafficStatsRuntime
-import engine.stats.toSingBoxTrafficStatsRuntime
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import system.AndroidAppIconFetcher
 import system.AndroidRootShellGateway
+import ui.feedback.AndroidToastTipNotifier
 
 class AsteriskApplication : Application(), SingletonImageLoader.Factory {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     internal val homeServiceOperationState = HomeServiceOperationState()
-    internal val vpnTetheringRelayManager: VpnTetheringRelayManager by lazy {
-        VpnTetheringRelayManager(
-            context = applicationContext,
-            rootAccess = AndroidRootShellGateway(),
+    internal val atpdPublisher: AtpdPublisher by lazy {
+        AtpdPublisher(AndroidRootShellGateway())
+    }
+    internal val atpdSupervisor: AtpdSupervisorController by lazy {
+        AtpdSupervisorController(
+            rootShell = AndroidRootShellGateway(),
+            publisher = atpdPublisher,
         )
     }
-    internal val singBoxRuntime: SingBoxRuntimeRepository by lazy { SingBoxRuntimeRepository(appScope, this) }
+    internal val honkRuntime: HonkRuntimeRepository by lazy {
+        HonkRuntimeRepository(supervisor = atpdSupervisor)
+    }
     internal val monitoring: MonitoringRepository by lazy {
-        MonitoringRepository(appScope, this, AndroidRootShellGateway(), stateStore, singBoxRuntime)
+        MonitoringRepository(appScope, this, AndroidRootShellGateway(), stateStore, honkRuntime)
     }
     internal val connectionMonitorOverlay: ConnectionMonitorOverlay by lazy {
         ConnectionMonitorOverlay(this, appScope, monitoring, stateStore.state) { active, connectionsVisible ->
@@ -93,7 +95,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         }
     }
     internal val singBoxRuntimeLifecycle: SingBoxRuntimeLifecycleCoordinator by lazy {
-        SingBoxRuntimeLifecycleCoordinator(appScope, singBoxRuntime)
+        SingBoxRuntimeLifecycleCoordinator(appScope, honkRuntime)
     }
     private lateinit var foregroundTracker: AppActivityForegroundTracker
     internal val outboundPingRuntime: OutboundPingRuntimeRepository by lazy {
@@ -109,11 +111,13 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         AndroidAppStateStore.get(applicationContext)
     }
 
-    /** Shared by every entry point so proxy and traffic stats operations are serialized. */
+    /** Shared by every entry point so all `atpd`/`honk` lifecycle operations serialize cleanly. */
     internal val proxyEngine: AndroidProxyEngine by lazy {
         AndroidProxyEngine(
             context = applicationContext,
-            rootAccess = AndroidRootShellGateway(),
+            supervisor = atpdSupervisor,
+            publisher = atpdPublisher,
+            honkRuntime = honkRuntime,
         )
     }
     internal val subscriptionInstallConfig by lazy {
@@ -135,7 +139,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             },
             validate = { state ->
                 withContext(Dispatchers.IO) {
-                    validateSingBoxRuntimeConfiguration(applicationContext, state)
+                    validateHurgeConfiguration(state)
                 }
             },
             onOutboundChanged = { id, json -> outboundPingRuntime.invalidate(id, json) },
@@ -200,7 +204,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             parse = { content, group, state ->
                 parseOutboundImportContent(
                     content,
-                    jsonFormatter = applicationContext.singBoxOutboundConfigFormatter(state.runMode),
+                    jsonFormatter = PassthroughSingBoxOutboundConfigFormatter,
                     providerFetcher = { request ->
                         subscriptionPreparer.fetchProvider(request, group.userAgent, state.toSubscriptionFetchOptions(group))
                     },
@@ -208,7 +212,9 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                 )
             },
             validate = { state ->
-                validateSingBoxRuntimeConfiguration(applicationContext, state)
+                withContext(Dispatchers.IO) {
+                    validateHurgeConfiguration(state)
+                }
             },
             formatDuplicateName = { name, ordinal ->
                 applicationContext.getString(R.string.outbound_group_name_duplicate, name, ordinal)
@@ -255,7 +261,7 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         )
     }
 
-    /** Applies successful resource and subscription updates to a running core. */
+    /** Applies successful resource and subscription updates to a running Hurge core. */
     private val runningConfigurationApplier by lazy {
         RunningConfigurationApplier(
             scope = appScope,
@@ -267,10 +273,32 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         )
     }
 
+    private fun validateHurgeConfiguration(state: AppState) {
+        val resolvedPort = state.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
+        val resolvedSecret = state.honkNativeApiSecret.trim().ifEmpty {
+            AppSettingsPreferences(applicationContext).getOrCreateHonkNativeApiSecret()
+        }
+        AtpConfigCompiler.compile(state.toAtpConfigSettings(resolvedSecret))
+        val enableGoogleVpnMode = state.atpdVpnAutoMode ||
+            state.atpdVpnTargetMode.equals(DefaultAtpdVpnTargetMode, ignoreCase = true)
+        val compileResult = HonkDaeCompiler.compile(
+            state = state.toPersistedAppState(),
+            apiPort = resolvedPort,
+            apiSecret = resolvedSecret,
+            enableGoogleVpnMode = enableGoogleVpnMode,
+            options = state.toHonkCompileOptions(),
+        )
+        val errors = compileResult.diagnostics.filterIsInstance<HonkCompileDiagnostic.Error>()
+        if (errors.isNotEmpty()) {
+            throw IllegalStateException(
+                errors.joinToString("; ") { diagnostic -> "${diagnostic.code}: ${diagnostic.message}" },
+            )
+        }
+    }
+
     /**
-     * Same apply as the outbound page's banner: an in-place reload in VPN mode, a supervised
-     * restart in ROOT modes. It claims the home screen's service operation state, so the power
-     * button, the banner and this apply exclude each other, and a stopped core is left alone.
+     * Applies updated configuration when the Hurge core is already running, claiming the home
+     * service operation state so manual start/stop, banners, and background updates never overlap.
      */
     private suspend fun applyConfigurationToRunningCore() {
         while (true) {
@@ -286,24 +314,23 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             val useCase = ProxyServiceUseCase(proxyEngine)
             val current = stateStore.state.value
             if (useCase.isRunning(current) != true) return
-            // `proxyRunning` is only kept in sync by the UI in ROOT modes; the probe above is live.
             val snapshot = current.copy(proxyRunning = true)
-            when (val result = useCase.applyConfiguration(snapshot, singBoxRuntime::reloadVpnConfiguration)) {
+            when (val result = useCase.applyConfiguration(snapshot)) {
                 is ProxyServiceResult.Success -> {
-                    AndroidAppLogger.info(RunningConfigurationLogTag, "Applied updated configuration")
+                    AndroidAppLogger.info(RunningConfigurationLogTag, "Applied updated Hurge configuration")
                     stateStore.update { state ->
                         state.copy(
                             proxyRunning = result.proxyRunning,
                             localProxyPort = result.appState?.localProxyPort ?: state.localProxyPort,
-                            singBoxControlPort = result.appState?.singBoxControlPort ?: state.singBoxControlPort,
-                            // Edits committed after the snapshot still wait for the banner.
+                            honkNativeApiPort = result.appState?.honkNativeApiPort ?: state.honkNativeApiPort,
+                            honkNativeApiSecret = result.appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                                ?: state.honkNativeApiSecret,
                             pendingConfigRestart = state.pendingConfigRestart &&
                                 state.runtimeConfigChangedFrom(snapshot),
                         )
                     }
                 }
                 is ProxyServiceResult.Failed -> {
-                    // A failed restart may already have stopped the core, so read back what runs.
                     useCase.isRunning(snapshot)?.let { running ->
                         stateStore.update { state -> state.copy(proxyRunning = running) }
                     }
@@ -322,20 +349,11 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        // The `:service` process only executes the traffic statistics service. The state store,
-        // the schedulers, WorkManager and the core log repositories belong to this app process;
-        // `:service` only appends its own app log.
-        if (SingBoxTrafficStatsNotificationService.isServiceProcess(this)) {
-            AndroidLogcatRepository.initializeServiceProcess(this)
-            return
-        }
         appScope.launch {
             resourceFileUpdateCoordinator.results.collect { result ->
                 if (result is ResourceFileUpdateResult.Success) runningConfigurationApplier.request()
             }
         }
-        // Boot scripts, tiles and broadcasts can start the proxy without the UI ever composing
-        // ResourceFileSynchronizer, so make sure the bundled core is extracted at process start too.
         appScope.launch {
             runCatching {
                 resourceFileUseCase.restoreBundledDefaults(stateStore.state.value.resourceFileSource)
@@ -352,7 +370,6 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         }
         AndroidLogcatRepository.initialize(applicationContext)
         AndroidCoreLogRepository.initialize(applicationContext)
-        AndroidAsteriskdLogRepository.initialize(applicationContext)
         appScope.launch(Dispatchers.IO) {
             val _ = runCatching { HomeWorldMapRepository.load(applicationContext) }
             val _ = runCatching { HomeGeoIpCountryIndex.load(applicationContext) }
@@ -362,7 +379,14 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         registerActivityLifecycleCallbacks(foregroundTracker)
         appScope.launch {
             foregroundTracker.statusWatchRequired.collectLatest { required ->
-                if (required) observeRootProxyStatus(stateStore, proxyEngine, stateStore::update)
+                if (required) {
+                    observeProxyStatusWatch(
+                        stateStore = stateStore,
+                        proxyEngine = proxyEngine,
+                        honkRuntime = honkRuntime,
+                        updateAppState = stateStore::update,
+                    )
+                }
             }
         }
         appScope.launch {
@@ -385,36 +409,20 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                 }
         }
         appScope.launch {
-            val _ = runCatching {
-                val supervisor = RootSupervisorController(applicationContext, AndroidRootShellGateway())
-                if (supervisor.ownsRuntime()) {
-                    stateStore.update { it.copy(proxyRunning = true) }
-                }
+            val initialState = stateStore.state.value
+            if (initialState.honkNativeApiPort in 1..65535 && initialState.honkNativeApiSecret.isNotBlank()) {
+                honkRuntime.configureApi(
+                    port = initialState.honkNativeApiPort,
+                    secret = initialState.honkNativeApiSecret,
+                )
             }
-            var activeTrafficRuntime: SingBoxTrafficStatsRuntime? = null
-            val tunVpnYieldShell = AndroidRootShellGateway()
-            var tunVpnYield: Boolean? = null
-            stateStore.state.collect { state ->
-                val runtime = if (state.proxyRunning) {
-                    state.toSingBoxTrafficStatsRuntime()
-                } else {
-                    null
+            runCatching {
+                val status = proxyEngine.readStatus(initialState)
+                stateStore.update { state ->
+                    if (state.proxyRunning == status.running) state else state.copy(proxyRunning = status.running)
                 }
-                if (runtime != activeTrafficRuntime) {
-                    activeTrafficRuntime = runtime
-                    SingBoxTrafficStatsNotificationService.reconcile(applicationContext, runtime)
-                }
-
-                if (state.proxyRunning && state.dynamicVpnTetheringBypass) {
-                    vpnTetheringRelayManager.start(state)
-                } else {
-                    vpnTetheringRelayManager.stop()
-                }
-
-                val yieldToVpn = state.proxyRunning && state.runMode == RunModeTun
-                if (yieldToVpn != tunVpnYield) {
-                    tunVpnYield = yieldToVpn
-                    tunVpnYieldShell.applyTunVpnYield(yieldToVpn)
+                if (status.running) {
+                    honkRuntime.refreshStatus()
                 }
             }
         }

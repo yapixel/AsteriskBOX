@@ -14,17 +14,7 @@ fun Int.isRootRunMode(): Boolean {
         this == RunModeEbpf
 }
 
-fun normalizeRunMode(value: Int): Int = when (value) {
-    RunModeTproxy,
-    RunModeTun,
-    RunModeEbpf,
-    -> value
-
-    else -> RunModeEbpf
-}
-
-fun Int.supportsAppListEnhancement(): Boolean =
-    this == RunModeTproxy
+fun normalizeRunMode(value: Int): Int = RunModeEbpf
 
 const val SingBoxModeRule = 0
 const val SingBoxModeGlobal = 1

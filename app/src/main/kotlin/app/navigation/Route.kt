@@ -50,9 +50,6 @@ sealed interface Route : NavKey {
     data object OutboundGroupCreate : Route
 
     @Serializable
-    data object ProxyAppList : Route
-
-    @Serializable
     data object OutboundList : Route
 
     @Serializable

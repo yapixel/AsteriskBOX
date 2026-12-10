@@ -91,3 +91,15 @@ internal data class PersistedAppState(
         ).withCanonicalManagedTagReferences()
     }
 }
+
+internal fun AppState.toPersistedAppState(): PersistedAppState = PersistedAppState(
+    metadata = AppStateMetadataEntity.from(this),
+    outboundGroups = outboundGroups.mapIndexed(OutboundGroupEntity::from),
+    outbounds = outboundEntitiesForReplacement(outbounds),
+    endpoints = endpoints.mapIndexed(EndpointEntity::from),
+    routeRules = routeRules.mapIndexed(RouteRuleEntity::from),
+    dnsServers = dnsServers.mapIndexed(DnsServerEntity::from),
+    dnsRules = dnsRules.mapIndexed(DnsRuleEntity::from),
+    customResourceFiles = customResourceFiles.mapIndexed(CustomResourceFileEntity::from),
+    selectors = selectors.mapIndexed(SelectorEntity::from),
+)

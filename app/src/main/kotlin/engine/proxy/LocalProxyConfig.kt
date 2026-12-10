@@ -4,12 +4,11 @@
 package engine.proxy
 
 import app.AppState
-import app.modes.RunModeTproxy
+import app.DefaultHonkNativeApiPort
 import engine.network.findAvailableTcpPort
 import engine.network.isTcpPortAvailable
 import engine.network.NetworkDefaults
 import engine.network.toPortOrNull
-import engine.root.RootModeEngine
 import java.util.concurrent.atomic.AtomicReference
 
 internal const val LocalProxyLoopbackAddress = NetworkDefaults.IPV4_LOOPBACK_ADDRESS
@@ -90,11 +89,7 @@ private fun AppState.localProxyListenAddress(): String {
 }
 
 internal fun AppState.localProxyExcludedPorts(): Set<Int> {
-    return buildSet {
-        if (runMode == RunModeTproxy) {
-            add(transparentProxyPort.toPortOrNull() ?: RootModeEngine.DefaultTproxyPort)
-        }
-    }
+    return setOf(honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort)
 }
 
 private fun LocalProxyOptions.matches(listenAddress: String, port: Int): Boolean {

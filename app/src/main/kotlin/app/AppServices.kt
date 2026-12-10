@@ -3,12 +3,15 @@
 
 package app
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import android.net.Uri
+import androidx.compose.runtime.staticCompositionLocalOf
 import data.backup.AppBackupUseCase
+import engine.atpd.AtpdPublisher
+import engine.atpd.AtpdSupervisorController
+import engine.honk.runtime.HonkRuntimeRepository
 import engine.proxy.AndroidProxyEngine
 import engine.proxy.ProxyServiceUseCase
-import engine.singbox.runtime.SingBoxRuntimeRepository
+import features.home.HomeServiceOperationState
 import features.logs.CoreLogRepository
 import features.monitoring.MonitoringRepository
 import features.monitoring.overlay.ConnectionMonitorOverlay
@@ -17,15 +20,9 @@ import features.outbound.OutboundPingRuntimeRepository
 import features.outbound.OutboundRepository
 import features.resources.ResourceFileUpdateCoordinator
 import features.resources.ResourceFileUseCase
-import features.settings.usecase.SwitchRunModeUseCase
-import features.settings.usecase.ApplyServiceControlUseCase
-import features.enhancement.EnhancementModuleCoordinator
-import features.settings.usecase.RootBootScriptUseCase
-import features.settings.usecase.RootEbpfProbeUseCase
 import features.subscription.usecase.OutboundSubscriptionUpdater
 import features.subscription.usecase.SubscriptionInstallConfigUseCase
 import kotlinx.coroutines.CoroutineScope
-import features.home.HomeServiceOperationState
 import system.AndroidPackageProvider
 import system.AndroidRootShellGateway
 import system.AndroidUserSpaceProvider
@@ -34,6 +31,9 @@ import ui.feedback.AndroidToastTipNotifier
 internal data class AppServices(
     val appScope: CoroutineScope,
     val homeServiceOperationState: HomeServiceOperationState,
+    val atpdPublisher: AtpdPublisher,
+    val atpdSupervisor: AtpdSupervisorController,
+    val honkRuntime: HonkRuntimeRepository,
     val proxyEngine: AndroidProxyEngine,
     val rootAccess: AndroidRootShellGateway,
     val userSpaces: AndroidUserSpaceProvider,
@@ -45,7 +45,6 @@ internal data class AppServices(
     val subscriptionInstallConfig: SubscriptionInstallConfigUseCase,
     val qrCodeScanner: suspend () -> String?,
     val importFilePicker: suspend () -> Uri?,
-    val singBoxRuntime: SingBoxRuntimeRepository,
     val outboundPingRuntime: OutboundPingRuntimeRepository,
     val outboundRepository: OutboundRepository,
     val outboundListProjectionCache: OutboundListProjectionCache,
@@ -53,17 +52,11 @@ internal data class AppServices(
     val connectionMonitorOverlay: ConnectionMonitorOverlay,
     val proxyServiceUseCase: ProxyServiceUseCase,
     val requestConnectionOverlayPermission: () -> Boolean,
-    val switchRunModeUseCase: SwitchRunModeUseCase,
-    val applyServiceControlUseCase: ApplyServiceControlUseCase,
-    val enhancementModuleCoordinator: EnhancementModuleCoordinator,
-    val rootBootScriptUseCase: RootBootScriptUseCase,
-    val rootEbpfProbeUseCase: RootEbpfProbeUseCase,
     val tipNotifier: AndroidToastTipNotifier,
     val logFileCreator: suspend (String) -> Uri?,
     /** Creates the text document a group's share links are exported to. */
     val outboundShareFileCreator: suspend (String) -> Uri?,
     val coreLogRepository: CoreLogRepository,
-    val rootLogRepository: CoreLogRepository,
     val logcatRepository: CoreLogRepository,
 )
 

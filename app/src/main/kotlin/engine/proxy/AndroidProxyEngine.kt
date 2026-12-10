@@ -4,380 +4,421 @@
 package engine.proxy
 
 import android.content.Context
-import app.modes.RunModeEbpf
-import app.modes.RunModeTproxy
-import engine.proxy.mode.AndroidModeProxyEngine
-import engine.root.RootModeEngine
-import engine.root.runtime.model.RootRuntimeMode
-import engine.root.runtime.model.RootRuntimeOwner
-import engine.stats.SingBoxTrafficStatsNotificationService
-import engine.stats.toSingBoxTrafficStatsRuntime
-import engine.singbox.withResolvedSingBoxControlPort
+import app.AppState
+import app.DefaultAtpdVpnTargetMode
+import app.DefaultHonkNativeApiPort
+import app.toAtpConfigSettings
+import app.toHonkCompileOptions
+import app.honkModeName
+import data.AppSettingsPreferences
+import data.toPersistedAppState
+import engine.atpd.AtpConfigCompiler
+import engine.atpd.AtpdPublishRequest
+import engine.atpd.AtpdPublisher
+import engine.atpd.AtpdRuntimeStatus
+import engine.atpd.AtpdSecretRedactor
+import engine.atpd.AtpdSupervisorController
+import engine.honk.config.HonkCompileDiagnostic
+import engine.honk.config.HonkDaeCompiler
+import engine.honk.runtime.HonkRuntimeRepository
+import features.logs.AndroidAppLogger
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import system.AndroidRootShellGateway
 
 /**
- * Process-wide proxy engine shared by the UI, quick settings tile and broadcast control so
- * that every lifecycle operation is serialized by one mutex. VPN permission handling is
- * caller specific and is therefore supplied per start or restart request.
+ * Process-wide Hurge proxy engine shared by the UI, Quick Settings tile, boot script sync,
+ * and broadcast control so every lifecycle transition is serialized by one mutex and driven
+ * strictly through `atpd` and the loopback `honk` Native API.
  */
 internal class AndroidProxyEngine(
     context: Context,
-    private val rootAccess: AndroidRootShellGateway,
+    private val supervisor: AtpdSupervisorController = AtpdSupervisorController(),
+    private val publisher: AtpdPublisher = AtpdPublisher(),
+    private val honkRuntime: HonkRuntimeRepository,
+    private val settingsPreferences: AppSettingsPreferences = AppSettingsPreferences(context.applicationContext),
 ) : ProxyLifecycleLock {
     private val appContext = context.applicationContext
-    private val rootEngines = RootModeEngine.createAll(appContext, rootAccess)
-    private val rootEnginesByRunMode = rootEngines.associateBy(RootModeEngine::runMode)
-    private val vpnTetheringRelayManager: VpnTetheringRelayManager
-        get() = (appContext as? app.AsteriskApplication)?.vpnTetheringRelayManager
-            ?: VpnTetheringRelayManager(appContext, rootAccess)
     private val operationMutex = Mutex()
-    private val mutableRootStatusWatchGeneration = MutableStateFlow(0L)
-    private var activeEngine: AndroidModeProxyEngine? = null
-    internal val rootStatusWatchGeneration: StateFlow<Long> =
-        mutableRootStatusWatchGeneration.asStateFlow()
+    private val mutableStatusWatchGeneration = MutableStateFlow(0L)
+    private var lastPublishedAtpConf: String? = null
+    private var configuredApiKey: Pair<Int, String>? = null
 
-    suspend fun start(
-        request: ProxyEngineStartRequest,
-        requestVpnPermission: VpnPermissionRequester = DenyVpnPermission,
-    ): ProxyEngineStatus = operationMutex.withLock {
-        startUnlocked(request)
+    internal val statusWatchGeneration: StateFlow<Long> =
+        mutableStatusWatchGeneration.asStateFlow()
+
+    suspend fun start(request: ProxyEngineStartRequest): ProxyEngineStatus =
+        operationMutex.withLock {
+            startUnlocked(request = request, explicitRestart = false)
+        }
+
+    suspend fun stop(): ProxyEngineStatus = operationMutex.withLock {
+        stopUnlocked()
     }
 
-    suspend fun stop(preferredRunMode: Int? = null): ProxyEngineStatus = operationMutex.withLock {
-        stopUnlocked(preferredRunMode)
+    suspend fun restart(request: ProxyEngineStartRequest): ProxyEngineStatus {
+        val status = operationMutex.withLock {
+            startUnlocked(request = request, explicitRestart = true)
+        }
+        mutableStatusWatchGeneration.update { generation -> generation + 1L }
+        return status
     }
 
-    suspend fun stopCurrentRunMode(runMode: Int): ProxyEngineStatus = operationMutex.withLock {
-        stopRunModeUnlocked(runMode)
+    /**
+     * Explicit restart gated by live `atpd` status under the lifecycle lock so a concurrent stop
+     * from Quick Settings or broadcast control is not undone.
+     */
+    suspend fun restartIfRunning(request: ProxyEngineStartRequest): ProxyEngineStatus {
+        val status = operationMutex.withLock {
+            val live = statusUnlocked(request.appState)
+            if (!live.running) return@withLock live
+            startUnlocked(request = request, explicitRestart = true)
+        }
+        mutableStatusWatchGeneration.update { generation -> generation + 1L }
+        return status
     }
 
-    suspend fun shutdownCurrentRunMode(runMode: Int): ProxyEngineStatus = operationMutex.withLock {
-        shutdownRunModeUnlocked(runMode)
+    /**
+     * Applies updated configuration to an already-running Hurge instance.
+     *
+     * Hot-reloads `config.dae` via `honk` Native API when binaries and `atp.conf` are unchanged;
+     * falls back to a checked `atpd restart` whenever `atp.conf`, API credentials, or native
+     * binaries changed.
+     */
+    suspend fun applyConfigurationIfRunning(request: ProxyEngineStartRequest): ProxyEngineStatus {
+        val status = operationMutex.withLock {
+            applyConfigurationIfRunningUnlocked(request)
+        }
+        mutableStatusWatchGeneration.update { generation -> generation + 1L }
+        return status
+    }
+
+    suspend fun status(appState: AppState? = null): ProxyEngineStatus =
+        operationMutex.withLock {
+            statusUnlocked(appState)
+        }
+
+    internal suspend fun readStatus(appState: AppState? = null): ProxyEngineStatus =
+        operationMutex.withLock {
+            statusUnlocked(appState)
+        }
+
+    suspend fun syncBootScript(state: AppState): Result<Unit> = operationMutex.withLock {
+        withContext(Dispatchers.Default) {
+            runCatching {
+                check(supervisor.checkRootAccess()) {
+                    "Root access is required to manage Hurge boot startup"
+                }
+                val resolvedState = resolveRuntimeState(state)
+                val compiled = compileConfigs(resolvedState)
+                publisher.publish(
+                    AtpdPublishRequest(
+                        nativeLibDir = requireNativeLibDir(),
+                        atpConfContent = compiled.atpConf,
+                        honkConfContent = compiled.honkConf,
+                        installBootScript = resolvedState.enableRootBootScript,
+                    ),
+                ).getOrThrow()
+                lastPublishedAtpConf = compiled.atpConf
+            }
+        }
+    }
+
+    suspend fun removeBootScript(): Result<Unit> = operationMutex.withLock {
+        withContext(Dispatchers.Default) {
+            runCatching {
+                check(supervisor.checkRootAccess()) {
+                    "Root access is required to remove Hurge boot script"
+                }
+                supervisor.removeBootScript().getOrThrow()
+            }
+        }
     }
 
     override suspend fun <T> withLifecycleLock(action: suspend () -> T): T =
         operationMutex.withLock { action() }
 
-    suspend fun <T> changeRootCore(
-        runMode: Int,
-        onRootStopped: () -> Unit,
-        action: suspend () -> T,
-    ): T = operationMutex.withLock {
-        // A resident supervisor also retains the old executable path. Republish on next start.
-        if (runMode in rootEnginesByRunMode) {
-            shutdownRunModeUnlocked(runMode)
-            onRootStopped()
-        }
-        action()
-    }
-
-    suspend fun restart(
-        request: ProxyEngineStartRequest,
-        requestVpnPermission: VpnPermissionRequester = DenyVpnPermission,
-    ): ProxyEngineStatus {
-        val status = operationMutex.withLock {
-            startUnlocked(request, explicitRestart = true)
-        }
-        mutableRootStatusWatchGeneration.update { generation -> generation + 1L }
-        return status
-    }
-
-    /**
-     * An explicit [restart] that only runs when the core is still running once the lifecycle
-     * lock is held, so a stop from the tile or a broadcast that lands first is not undone by
-     * applying a configuration change.
-     */
-    suspend fun restartIfRunning(
-        request: ProxyEngineStartRequest,
-        requestVpnPermission: VpnPermissionRequester = DenyVpnPermission,
-    ): ProxyEngineStatus {
-        val status = operationMutex.withLock {
-            val live = statusUnlocked(request.appState.runMode, request.appState)
-            if (!live.running) return@withLock live
-            startUnlocked(request, explicitRestart = true)
-        }
-        mutableRootStatusWatchGeneration.update { generation -> generation + 1L }
-        return status
-    }
-
-    suspend fun reconfigureServiceControl(nextState: app.AppState): app.AppState {
-        val appliedState = operationMutex.withLock {
-            val rootEngine = rootEnginesByRunMode[nextState.runMode] ?: return@withLock nextState
-            val resolvedState = nextState.withResolvedDynamicLocalProxyPort()
-            val wasRunning = withContext(Dispatchers.Default) {
-                rootEngine.reconfigureServiceControl(ProxyEngineStartRequest(resolvedState))
-            }
-            activeEngine = rootEngine.takeIf { wasRunning }
-            if (wasRunning) {
-                vpnTetheringRelayManager.update(resolvedState)
-            } else {
-                vpnTetheringRelayManager.stop()
-            }
-            resolvedState.copy(proxyRunning = wasRunning)
-        }
-        mutableRootStatusWatchGeneration.update { generation -> generation + 1L }
-        return appliedState
-    }
-
-    suspend fun status(
-        preferredRunMode: Int? = null,
-        appState: app.AppState? = null,
-    ): ProxyEngineStatus = operationMutex.withLock {
-        statusUnlocked(preferredRunMode, appState)
-    }
-
-    /** Reads ROOT status without adopting the engine or starting runtime monitors. */
-    internal suspend fun readRootStatus(runMode: Int): ProxyEngineStatus = operationMutex.withLock {
-        normalizeRootRuntimeStatus(rootEnginesByRunMode.getValue(runMode).readStatus(), ::rootRunMode)
-    }
-
-    internal fun observeRootStatus(runMode: Int): Flow<ProxyEngineStatus> {
-        val engine = rootEnginesByRunMode[runMode] ?: return emptyFlow()
-        return engine.observeStatus().map { status ->
-            normalizeRootRuntimeStatus(status, ::rootRunMode)
-        }
-    }
-
     private suspend fun startUnlocked(
         request: ProxyEngineStartRequest,
-        explicitRestart: Boolean = false,
+        explicitRestart: Boolean,
     ): ProxyEngineStatus = withContext(Dispatchers.Default) {
-        val requestedEngine = request.appState.runMode.engine()
-        val hasOtherActiveEngine = activeEngine.let { active -> active != null && active !== requestedEngine }
-        var rootResumeChecked = false
-        if (shouldResumeRootBeforeResolvingPorts(explicitRestart, hasOtherActiveEngine, requestedEngine is RootModeEngine)) {
-            requestedEngine as RootModeEngine
-            requestedEngine.resumeIfRunning(request)?.let { status ->
-                activeEngine = requestedEngine
-                val resumed = status.copy(appState = request.appState)
-                SingBoxTrafficStatsNotificationService.reconcile(
-                    appContext,
-                    request.appState.toSingBoxTrafficStatsRuntime(status.runMode ?: request.appState.runMode),
-                )
-                if (status.running) {
-                    vpnTetheringRelayManager.start(request.appState)
+        check(supervisor.checkRootAccess()) {
+            "Root access is required to run Hurge"
+        }
+        val resolvedState = resolveRuntimeState(request.appState)
+        val compiled = compileConfigs(resolvedState)
+        val existing = supervisor.queryStatus().getOrNull()
+
+        LocalProxyRuntime.clear()
+        val publishResult = publisher.publish(
+            AtpdPublishRequest(
+                nativeLibDir = requireNativeLibDir(),
+                atpConfContent = compiled.atpConf,
+                honkConfContent = compiled.honkConf,
+                installBootScript = resolvedState.enableRootBootScript,
+            ),
+        ).getOrThrow()
+        lastPublishedAtpConf = compiled.atpConf
+
+        configureRuntimeApi(resolvedState.honkNativeApiPort, resolvedState.honkNativeApiSecret)
+
+        if (
+            explicitRestart ||
+            publishResult.atpdUpdated ||
+            publishResult.honkUpdated ||
+            existing?.daemonRunning == true
+        ) {
+            supervisor.restart().getOrThrow()
+        } else {
+            supervisor.start().getOrThrow()
+        }
+
+        awaitNativeApiReady(resolvedState.honkNativeApiPort)
+        reconcileDesiredMode(resolvedState)
+        val finalStatus = honkRuntime.refreshStatus().getOrNull()
+            ?: supervisor.queryStatus().getOrNull()
+        buildStatus(finalStatus, resolvedState.copy(proxyRunning = true))
+    }
+
+    private suspend fun applyConfigurationIfRunningUnlocked(
+        request: ProxyEngineStartRequest,
+    ): ProxyEngineStatus = withContext(Dispatchers.Default) {
+        val live = statusUnlocked(request.appState)
+        if (!live.running) return@withContext live
+
+        val resolvedState = resolveRuntimeState(request.appState)
+        val compiled = compileConfigs(resolvedState)
+        val atpChanged = lastPublishedAtpConf == null || lastPublishedAtpConf != compiled.atpConf
+        val apiChanged = configuredApiKey == null ||
+            configuredApiKey != (resolvedState.honkNativeApiPort to resolvedState.honkNativeApiSecret)
+
+        if (!atpChanged && !apiChanged && live.apiReady) {
+            honkRuntime.currentClient()?.let { client ->
+                val validation = client.validateConfig(
+                    daeText = compiled.honkConf,
+                    mode = "full",
+                    sourceId = "config.dae",
+                ).getOrElse { error ->
+                    throw IllegalStateException(
+                        "Failed to validate config.dae via honk Native API: ${AtpdSecretRedactor.redact(error.message.orEmpty())}",
+                        error,
+                    )
                 }
-                return@withContext resumed
+                if (!validation.valid) {
+                    val errors = validation.diagnostics
+                        .filter { diagnostic -> diagnostic.level.equals("error", ignoreCase = true) }
+                        .joinToString("; ") { diagnostic ->
+                            val code = diagnostic.code?.takeIf(String::isNotBlank)
+                            if (code != null) "$code: ${diagnostic.message}" else diagnostic.message
+                        }
+                    throw IllegalStateException(
+                        errors.ifBlank { "Compiled config.dae failed honk validation" },
+                    )
+                }
             }
-            rootResumeChecked = true
         }
-        SingBoxTrafficStatsNotificationService.reconcile(appContext, null)
-        // A known active engine may still hold the controller port until it is replaced below.
-        val ownRuntimeMayHoldPorts = activeEngine != null
-        val resolvedRequest = request.copy(
-            appState = request.appState
-                .withResolvedDynamicLocalProxyPort()
-                .withResolvedSingBoxControlPort(verifyAvailability = !ownRuntimeMayHoldPorts),
-        )
-        val nextEngine = resolvedRequest.appState.runMode.engine()
-        val currentEngine = activeEngine ?: findEngineToStop(resolvedRequest.appState.runMode)
-        val rootToRootRestart = explicitRestart && currentEngine is RootModeEngine && nextEngine is RootModeEngine
-        if (currentEngine != null && currentEngine !== nextEngine && !rootToRootRestart) {
-            if (currentEngine is RootModeEngine) currentEngine.shutdown() else currentEngine.stop()
+
+        LocalProxyRuntime.clear()
+        val publishResult = publisher.publish(
+            AtpdPublishRequest(
+                nativeLibDir = requireNativeLibDir(),
+                atpConfContent = compiled.atpConf,
+                honkConfContent = compiled.honkConf,
+                installBootScript = resolvedState.enableRootBootScript,
+            ),
+        ).getOrThrow()
+        lastPublishedAtpConf = compiled.atpConf
+
+        val needsSupervisorRestart = atpChanged ||
+            apiChanged ||
+            publishResult.atpdUpdated ||
+            publishResult.honkUpdated ||
+            !live.apiReady
+
+        if (needsSupervisorRestart) {
+            configureRuntimeApi(resolvedState.honkNativeApiPort, resolvedState.honkNativeApiSecret)
+            supervisor.restart().getOrThrow()
+            awaitNativeApiReady(resolvedState.honkNativeApiPort)
+        } else {
+            val reloaded = honkRuntime.currentClient()?.reloadConfig()?.isSuccess == true
+            if (!reloaded) {
+                val fallback = supervisor.reload()
+                if (fallback.isFailure) {
+                    supervisor.restart().getOrThrow()
+                }
+                awaitNativeApiReady(resolvedState.honkNativeApiPort)
+            }
         }
-        activeEngine = nextEngine
-        try {
-            val status = when {
-                explicitRestart && nextEngine is RootModeEngine -> nextEngine.restart(resolvedRequest)
-                shouldUsePreResolvedRootStart(
-                    explicitRestart = explicitRestart,
-                    resumeChecked = rootResumeChecked,
-                    nextEngineIsRoot = nextEngine is RootModeEngine,
-                ) -> (nextEngine as RootModeEngine).startAfterResumeCheck(resolvedRequest)
-                else -> nextEngine.start(resolvedRequest)
-            }
-                .copy(
-                    appState = resolvedRequest.appState,
-                )
-            val runtime = if (status.running) {
-                resolvedRequest.appState.toSingBoxTrafficStatsRuntime(
-                    runMode = status.runMode ?: resolvedRequest.appState.runMode,
-                )
-            } else {
-                null
-            }
-            SingBoxTrafficStatsNotificationService.reconcile(appContext, runtime)
-            if (status.running) {
-                vpnTetheringRelayManager.start(resolvedRequest.appState)
-            }
-            status
-        } catch (error: Throwable) {
-            SingBoxTrafficStatsNotificationService.reconcile(appContext, null)
-            vpnTetheringRelayManager.stop()
-            throw error
-        }
+
+        reconcileDesiredMode(resolvedState)
+        val finalStatus = honkRuntime.refreshStatus().getOrNull()
+            ?: supervisor.queryStatus().getOrNull()
+        buildStatus(finalStatus, resolvedState.copy(proxyRunning = true))
     }
 
-    private suspend fun stopUnlocked(preferredRunMode: Int? = null): ProxyEngineStatus = withContext(Dispatchers.Default) {
-        vpnTetheringRelayManager.stop()
-        val engine = findEngineToStop(preferredRunMode)
-        val stoppedMode = engine?.runMode
-        engine?.stop()
-        activeEngine = null
-        SingBoxTrafficStatsNotificationService.reconcile(appContext, null)
-        ProxyEngineStatus(running = false, runMode = stoppedMode)
+    private suspend fun stopUnlocked(): ProxyEngineStatus = withContext(Dispatchers.Default) {
+        honkRuntime.stopStreaming()
+        val live = supervisor.queryStatus().getOrNull()
+        if (live == null || live.daemonRunning || live.coreRunning) {
+            supervisor.stop().getOrThrow()
+        }
+        LocalProxyRuntime.clear()
+        honkRuntime.clearLiveTelemetry()
+        val finalStatus = honkRuntime.refreshStatus().getOrNull()
+            ?: supervisor.queryStatus().getOrNull()
+        buildStatus(finalStatus, appState = null)
     }
 
-    private suspend fun stopRunModeUnlocked(runMode: Int): ProxyEngineStatus = withContext(Dispatchers.Default) {
-        vpnTetheringRelayManager.stop()
-        val engine = runMode.engine()
-        activeEngine
-            ?.takeIf { active -> active !== engine }
-            ?.stop()
-        val status = engine.stop()
-        activeEngine = null
-        SingBoxTrafficStatsNotificationService.reconcile(appContext, null)
-        status
-    }
-
-    private suspend fun shutdownRunModeUnlocked(runMode: Int): ProxyEngineStatus =
+    private suspend fun statusUnlocked(appState: AppState?): ProxyEngineStatus =
         withContext(Dispatchers.Default) {
-            vpnTetheringRelayManager.stop()
-            val engine = runMode.engine()
-            activeEngine
-                ?.takeIf { active -> active !== engine }
-                ?.let { active -> if (active is RootModeEngine) active.shutdown() else active.stop() }
-            val status = if (engine is RootModeEngine) engine.shutdown() else engine.stop()
-            activeEngine = null
-            SingBoxTrafficStatsNotificationService.reconcile(appContext, null)
-            status
+            val statusResult = supervisor.queryStatus()
+            val runtimeStatus = statusResult.getOrNull()
+            if (runtimeStatus == null) {
+                LocalProxyRuntime.clear()
+                return@withContext ProxyEngineStatus(
+                    running = false,
+                    apiReady = false,
+                    vpnBypassActive = false,
+                    atpdStatus = null,
+                    appState = appState,
+                )
+            }
+            val running = runtimeStatus.daemonRunning && runtimeStatus.coreRunning
+            if (!running) {
+                LocalProxyRuntime.clear()
+            } else if (appState != null && appState.honkNativeApiSecret.isNotBlank()) {
+                val port = appState.honkNativeApiPort.takeIf { it in 1..65535 }
+                    ?: runtimeStatus.apiPort.takeIf { it in 1..65535 }
+                    ?: DefaultHonkNativeApiPort
+                configureRuntimeApi(port, appState.honkNativeApiSecret)
+            }
+            buildStatus(runtimeStatus, appState)
         }
 
-    private suspend fun findEngineToStop(preferredRunMode: Int?): AndroidModeProxyEngine? {
-        val preferredEngine = preferredRunMode?.engine()
-        return activeEngine
-            ?: preferredEngine?.takeIf { it.status().running }
-            ?: preferredEngine?.takeIf { it.ownsRootRuntime() }
-            ?: withRootRuntimeProbe(preferredRunMode) {
-                rootEngines.firstOrNull { engine -> engine.status().running }
-            }
-            ?: withRootRuntimeProbe(preferredRunMode) {
-                rootEngines.firstOrNull { engine -> engine.ownsRuntime() }
-            }
+    private fun resolveRuntimeState(state: AppState): AppState {
+        val port = state.honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
+        val secret = state.honkNativeApiSecret.trim()
+            .takeIf { it.isNotEmpty() }
+            ?: settingsPreferences.getOrCreateHonkNativeApiSecret()
+        return state.copy(
+            honkNativeApiPort = port,
+            honkNativeApiSecret = secret,
+        ).withResolvedDynamicLocalProxyPort()
     }
 
-    private suspend fun statusUnlocked(
-        preferredRunMode: Int? = null,
-        appState: app.AppState? = null,
-    ): ProxyEngineStatus = withContext(Dispatchers.Default) {
-        var rootStatus: ProxyEngineStatus? = null
-
-        suspend fun probeRoot(engine: RootModeEngine): ProxyEngineStatus {
-            rootStatus?.let { return it }
-            return normalizeRootRuntimeStatus(engine.status(), ::rootRunMode).also { rootStatus = it }
-        }
-
-        fun accept(status: ProxyEngineStatus, source: AndroidModeProxyEngine): ProxyEngineStatus {
-            activeEngine = status.runMode?.let(rootEnginesByRunMode::get) ?: source
-            if (status.running && appState != null) {
-                vpnTetheringRelayManager.start(appState)
+    private fun compileConfigs(state: AppState): CompiledHurgeConfigs {
+        val atpConf = AtpConfigCompiler.compile(state.toAtpConfigSettings(state.honkNativeApiSecret))
+        val enableGoogleVpnMode = state.atpdVpnAutoMode ||
+            state.atpdVpnTargetMode.equals(DefaultAtpdVpnTargetMode, ignoreCase = true)
+        val compileResult = HonkDaeCompiler.compile(
+            state = state.toPersistedAppState(),
+            apiPort = state.honkNativeApiPort,
+            apiSecret = state.honkNativeApiSecret,
+            enableGoogleVpnMode = enableGoogleVpnMode,
+            options = state.toHonkCompileOptions(),
+        )
+        compileResult.diagnostics
+            .filterIsInstance<HonkCompileDiagnostic.Warning>()
+            .forEach { warning ->
+                AndroidAppLogger.warn(LogTag, "${warning.code}: ${warning.message}")
             }
-            return status.withTrafficStatsReconciled(appState)
+        val errors = compileResult.diagnostics.filterIsInstance<HonkCompileDiagnostic.Error>()
+        if (errors.isNotEmpty()) {
+            throw IllegalStateException(
+                errors.joinToString("; ") { diagnostic -> "${diagnostic.code}: ${diagnostic.message}" },
+            )
         }
+        return CompiledHurgeConfigs(
+            atpConf = atpConf,
+            honkConf = compileResult.daeText,
+        )
+    }
 
-        val active = activeEngine
-        val activeStatus = when (active) {
-            is RootModeEngine -> probeRoot(active)
-            else -> active?.status()
+    private fun configureRuntimeApi(port: Int, secret: String) {
+        val key = port to secret
+        if (configuredApiKey != key || honkRuntime.currentClient() == null) {
+            honkRuntime.configureApi(port = port, secret = secret)
+            configuredApiKey = key
         }
-        if (activeStatus?.running == true) {
-            return@withContext accept(activeStatus, checkNotNull(active))
-        }
+    }
 
-        var fallbackStatus = activeStatus
-        preferredRunMode?.engine()?.let { preferredEngine ->
-            val preferredStatus = if (preferredEngine is RootModeEngine) {
-                probeRoot(preferredEngine)
-            } else {
-                preferredEngine.status()
+    private suspend fun awaitNativeApiReady(port: Int) {
+        val startNanos = System.nanoTime()
+        while (elapsedMillis(startNanos) < ApiReadyTimeoutMillis) {
+            val client = honkRuntime.currentClient()
+            if (client != null && client.getVersion().isSuccess) {
+                return
             }
-            if (preferredStatus.running) {
-                return@withContext accept(preferredStatus, preferredEngine)
-            }
-            if (preferredStatus.rootSnapshot != null || fallbackStatus?.rootSnapshot == null) {
-                fallbackStatus = preferredStatus
-            }
-        }
-
-        if (rootStatus == null) {
-            withRootRuntimeProbe(preferredRunMode) {
-                val probeEngine = rootEngines.first()
-                probeEngine to probeRoot(probeEngine)
-            }?.let { (probeEngine, status) ->
-                if (status.running) return@withContext accept(status, probeEngine)
-                if (status.rootSnapshot != null && fallbackStatus?.rootSnapshot == null) {
-                    fallbackStatus = status
+            if (elapsedMillis(startNanos) >= ProcessExitCheckDelayMillis) {
+                val status = supervisor.queryStatus().getOrNull()
+                if (status != null) {
+                    if (status.apiReady) {
+                        return
+                    }
+                    if (!status.daemonRunning && !status.coreRunning) {
+                        throw IllegalStateException("atpd and honk exited unexpectedly during startup")
+                    }
                 }
             }
+            delay(ApiReadyPollIntervalMillis)
         }
-
-        activeEngine = null
-        (fallbackStatus ?: ProxyEngineStatus(running = false, runMode = preferredRunMode))
-            .withTrafficStatsReconciled(appState)
+        throw IllegalStateException("Timed out waiting for honk Native API on 127.0.0.1:$port")
     }
 
-    private fun rootRunMode(mode: RootRuntimeMode): Int? = rootEngines
-        .firstOrNull { engine -> engine.daemonMode.wireValue == mode.wireValue }
-        ?.runMode
-
-    private fun Int.engine(): AndroidModeProxyEngine {
-        return rootEnginesByRunMode[this] ?: error("Unsupported run mode: $this")
-    }
-
-    private suspend fun AndroidModeProxyEngine.ownsRootRuntime(): Boolean {
-        return this is RootModeEngine && ownsRuntime()
-    }
-
-    /**
-     * Status reads only stop the traffic stats service. They must not start it: entry points
-     * such as the quick settings tile read the status right before a stop request, and the
-     * visible UI restores the notification through TrafficStatsNotificationSynchronizer.
-     */
-    private fun ProxyEngineStatus.withTrafficStatsReconciled(appState: app.AppState?): ProxyEngineStatus {
-        if (!running || appState?.enableTrafficStatsNotification == false) {
-            SingBoxTrafficStatsNotificationService.reconcile(appContext, null)
+    private suspend fun reconcileDesiredMode(state: AppState) {
+        val status = supervisor.queryStatus().getOrNull()
+        if (status?.vpnActive == true) {
+            return
         }
-        return this
+        val desiredMode = state.honkModeName()
+        if (!desiredMode.equals(status?.currentMode, ignoreCase = true)) {
+            honkRuntime.setMode(desiredMode).onFailure { error ->
+                AndroidAppLogger.warn(
+                    LogTag,
+                    "Failed to apply mode '$desiredMode': ${AtpdSecretRedactor.redact(error.message.orEmpty())}",
+                )
+            }
+        }
     }
-}
 
-internal fun normalizeRootRuntimeStatus(
-    probed: ProxyEngineStatus,
-    runModeFor: (RootRuntimeMode) -> Int?,
-): ProxyEngineStatus {
-    val snapshot = probed.rootSnapshot ?: return probed
-    val activeRunMode = runModeFor(snapshot.mode) ?: probed.runMode ?: return probed
-    return ProxyEngineStatus.fromRootSnapshot(
-        localOwner = RootRuntimeOwner.AsteriskBox,
-        runMode = activeRunMode,
-        snapshot = snapshot,
+    private fun requireNativeLibDir(): String {
+        val dir = appContext.applicationInfo.nativeLibraryDir
+        require(!dir.isNullOrBlank()) { "Application nativeLibraryDir is unavailable" }
+        return dir
+    }
+
+    private fun buildStatus(
+        atpdStatus: AtpdRuntimeStatus?,
+        appState: AppState?,
+    ): ProxyEngineStatus {
+        val running = atpdStatus != null && atpdStatus.daemonRunning && atpdStatus.coreRunning
+        return ProxyEngineStatus(
+            running = running,
+            apiReady = atpdStatus?.apiReady == true,
+            vpnBypassActive = atpdStatus?.vpnActive == true,
+            atpdStatus = atpdStatus,
+            appState = appState,
+        )
+    }
+
+    private fun elapsedMillis(startNanos: Long): Long =
+        (System.nanoTime() - startNanos) / 1_000_000L
+
+    private data class CompiledHurgeConfigs(
+        val atpConf: String,
+        val honkConf: String,
     )
+
+    private companion object {
+        const val LogTag = "AndroidProxyEngine"
+        const val ApiReadyTimeoutMillis = 10_000L
+        const val ProcessExitCheckDelayMillis = 1_500L
+        const val ApiReadyPollIntervalMillis = 200L
+    }
 }
-
-internal suspend fun <T> withRootRuntimeProbe(
-    preferredRunMode: Int?,
-    probe: suspend () -> T,
-): T? = probe()
-
-internal fun shouldResumeRootBeforeResolvingPorts(
-    explicitRestart: Boolean,
-    hasOtherActiveEngine: Boolean,
-    requestedIsRoot: Boolean,
-): Boolean = !explicitRestart && !hasOtherActiveEngine && requestedIsRoot
-
-internal fun shouldUsePreResolvedRootStart(
-    explicitRestart: Boolean,
-    resumeChecked: Boolean,
-    nextEngineIsRoot: Boolean,
-): Boolean = !explicitRestart && resumeChecked && nextEngineIsRoot

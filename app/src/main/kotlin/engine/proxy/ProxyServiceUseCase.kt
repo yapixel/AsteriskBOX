@@ -4,149 +4,76 @@
 package engine.proxy
 
 import app.AppState
-import engine.root.runtime.RootFailureKind
-import engine.root.runtime.RootOperationBlockedException
-import engine.root.runtime.RootOperationLogRecord
-import engine.root.runtime.RootOperationResult
-import engine.root.runtime.RootRequestedAction
-import engine.root.runtime.RootToggleDecision
-import engine.root.runtime.classifyForeignRootConflict
-import engine.root.runtime.decideRootSafeToggle
-import engine.root.runtime.toSanitizedLogRecord
-import engine.root.runtime.model.RootRuntimeOwner
-import engine.root.runtime.RootRuntimeBusyException
-import engine.root.runtime.RootRuntimeConflictException
+import engine.atpd.AtpdSecretRedactor
 import features.logs.AndroidAppLogger
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class ProxyServiceUseCase(
     private val proxyEngine: AndroidProxyEngine,
-    private val requestVpnPermission: VpnPermissionRequester = DenyVpnPermission,
 ) {
     suspend fun toggle(state: AppState): ProxyServiceResult {
         val live = try {
-            proxyEngine.status(state.runMode, state)
+            proxyEngine.status(state)
         } catch (error: Throwable) {
-            return error.toProxyServiceFailure(RootRequestedAction.Toggle)
+            return error.toFailure()
         }
-        return when (val decision = decideRootSafeToggle(LocalRootOwner, live)) {
-            RootToggleDecision.OrdinaryStart -> start(state)
-            RootToggleDecision.StopOwn -> stop(state.runMode)
-            is RootToggleDecision.Blocked -> decision.result.toProxyServiceFailure(RootRequestedAction.Toggle)
+        return if (live.running) {
+            stop()
+        } else {
+            start(state)
         }
     }
 
-    suspend fun restart(state: AppState): ProxyServiceResult = restart(state, onlyIfRunning = false)
-
-    private suspend fun restart(state: AppState, onlyIfRunning: Boolean): ProxyServiceResult {
-        val live = try {
-            proxyEngine.status(state.runMode, state)
-        } catch (error: Throwable) {
-            return error.toProxyServiceFailure(RootRequestedAction.RestartSameOwner)
+    suspend fun start(state: AppState): ProxyServiceResult =
+        runProxyOperation {
+            proxyEngine.start(ProxyEngineStartRequest(state))
         }
-        classifyForeignRootConflict(
-            LocalRootOwner,
-            live,
-        )?.let { conflict -> return conflict.toProxyServiceFailure(RootRequestedAction.RestartSameOwner) }
-        return runCatching {
-            val request = ProxyEngineStartRequest(state)
-            if (onlyIfRunning) {
-                proxyEngine.restartIfRunning(request, requestVpnPermission)
-            } else {
-                proxyEngine.restart(request, requestVpnPermission)
-            }
-        }.fold(
-            onSuccess = { status -> ProxyServiceResult.Success(proxyRunning = status.running, appState = status.appState) },
-            onFailure = { error -> error.toProxyServiceFailure(RootRequestedAction.RestartSameOwner) },
-        )
-    }
+
+    suspend fun stop(): ProxyServiceResult =
+        runProxyOperation {
+            proxyEngine.stop()
+        }
+
+    suspend fun restart(state: AppState): ProxyServiceResult =
+        runProxyOperation {
+            proxyEngine.restart(ProxyEngineStartRequest(state))
+        }
 
     /**
-     * Applies changed configuration to the running core. ROOT modes have no hot API and take a
-     * supervised restart, which is skipped when the core stopped in the meantime.
+     * Applies updated configuration to a running Hurge core without starting a stopped one.
      */
-    suspend fun applyConfiguration(
-        state: AppState,
-        reloadVpn: suspend (AppState) -> Unit = {},
-    ): ProxyServiceResult = restart(state, onlyIfRunning = true)
+    suspend fun applyConfiguration(state: AppState): ProxyServiceResult =
+        runProxyOperation {
+            proxyEngine.applyConfigurationIfRunning(ProxyEngineStartRequest(state))
+        }
 
-    /** The live running state for [state]'s run mode, or `null` when it cannot be read. */
-    suspend fun isRunning(state: AppState): Boolean? = try {
-        proxyEngine.status(state.runMode, state).running
+    /** The live running state, or `null` when it cannot be read. */
+    suspend fun isRunning(state: AppState? = null): Boolean? = try {
+        proxyEngine.readStatus(state).running
     } catch (error: CancellationException) {
         throw error
     } catch (error: Throwable) {
-        AndroidAppLogger.warn(LogTag, "Failed to read proxy status", error)
+        AndroidAppLogger.warn(LogTag, "Failed to read Hurge proxy status", error)
         null
     }
 
-    /** An explicit start never turns an already running proxy off. */
-    suspend fun start(state: AppState): ProxyServiceResult {
-        return runCatching {
-            proxyEngine.start(ProxyEngineStartRequest(state), requestVpnPermission)
-        }.fold(
-            onSuccess = { status -> ProxyServiceResult.Success(proxyRunning = status.running, appState = status.appState) },
-            onFailure = { error -> error.toProxyServiceFailure(RootRequestedAction.OrdinaryStart) },
+    private suspend inline fun runProxyOperation(
+        block: () -> ProxyEngineStatus,
+    ): ProxyServiceResult = try {
+        val status = block()
+        ProxyServiceResult.Success(
+            proxyRunning = status.running,
+            appState = status.appState,
         )
+    } catch (error: Throwable) {
+        error.toFailure()
     }
 
-    suspend fun stop(runMode: Int): ProxyServiceResult {
-        val live = try {
-            proxyEngine.status(runMode)
-        } catch (error: Throwable) {
-            return error.toProxyServiceFailure(RootRequestedAction.StopOwn)
-        }
-        classifyForeignRootConflict(
-            LocalRootOwner,
-            live,
-        )?.let { conflict -> return conflict.toProxyServiceFailure(RootRequestedAction.StopOwn) }
-        return runCatching { proxyEngine.stop(runMode) }.fold(
-            onSuccess = { status -> ProxyServiceResult.Success(proxyRunning = status.running, appState = status.appState) },
-            onFailure = { error -> error.toProxyServiceFailure(RootRequestedAction.StopOwn) },
-        )
-    }
-
-    suspend fun shutdown(runMode: Int): ProxyServiceResult {
-        val live = try {
-            proxyEngine.status(runMode)
-        } catch (error: Throwable) {
-            return error.toProxyServiceFailure(RootRequestedAction.StopOwn)
-        }
-        classifyForeignRootConflict(LocalRootOwner, live)?.let { conflict ->
-            return conflict.toProxyServiceFailure(RootRequestedAction.StopOwn)
-        }
-        return runCatching { proxyEngine.shutdownCurrentRunMode(runMode) }.fold(
-            onSuccess = { status -> ProxyServiceResult.Success(status.running, status.appState) },
-            onFailure = { error -> error.toProxyServiceFailure(RootRequestedAction.StopOwn) },
-        )
-    }
-
-    private fun RootOperationResult.toProxyServiceFailure(action: RootRequestedAction): ProxyServiceResult.Failed {
-        logRootResult(toSanitizedLogRecord(action))
-        return ProxyServiceResult.Failed(RootOperationBlockedException(this))
-    }
-
-    private fun Throwable.toProxyServiceFailure(action: RootRequestedAction): ProxyServiceResult.Failed {
+    private fun Throwable.toFailure(): ProxyServiceResult.Failed {
         if (this is CancellationException) throw this
-        val rootResult = when (this) {
-            is RootRuntimeConflictException -> RootOperationResult.ForeignOwnerConflict(
-                owner = RootRuntimeOwner.entries.single { owner -> owner.wireValue == snapshot.owner.wireValue },
-            )
-            is RootRuntimeBusyException -> RootOperationResult.Busy(
-                RootRuntimeOwner.entries.single { owner -> owner.wireValue == snapshot.owner.wireValue },
-            )
-            else -> RootOperationResult.Failure(RootFailureKind.StartFailure)
-        }
-        logRootResult(rootResult.toSanitizedLogRecord(action))
-        return if (this is RootRuntimeConflictException || this is RootRuntimeBusyException) {
-            ProxyServiceResult.Failed(RootOperationBlockedException(rootResult))
-        } else {
-            ProxyServiceResult.Failed(this)
-        }
-    }
-
-    private fun logRootResult(record: RootOperationLogRecord) {
-        AndroidAppLogger.error(LogTag, record.asLogMessage())
+        val sanitizedDetail = AtpdSecretRedactor.redact(message.orEmpty())
+        AndroidAppLogger.error(LogTag, "Proxy operation failed: $sanitizedDetail")
+        return ProxyServiceResult.Failed(this)
     }
 }
 
@@ -159,5 +86,4 @@ internal sealed interface ProxyServiceResult {
     data class Failed(val error: Throwable) : ProxyServiceResult
 }
 
-private val LocalRootOwner = RootRuntimeOwner.AsteriskBox
 private const val LogTag = "ProxyServiceUseCase"

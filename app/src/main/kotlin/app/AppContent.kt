@@ -120,7 +120,6 @@ import features.monitoring.traffic.TrafficMonitorPage
 import features.outbound.OutboundEditorPage
 import features.outbound.OutboundGroupListPage
 import features.outbound.OutboundListPage
-import features.proxy.app.ProxyAppListPage
 import features.resources.ResourceCidrEditorPage
 import features.resources.ResourceManagementPage
 import features.resources.ResourceTextEditorPage
@@ -194,7 +193,7 @@ fun AppContent(
 
     NodeDelayAutoProbe(
         stateStore = LocalAppStateStore.current,
-        singBoxRuntime = LocalAppServices.current.singBoxRuntime,
+        honkRuntime = LocalAppServices.current.honkRuntime,
         homeVisible = navigator.current() is Route.Main && mainDestinationState.current == MainDestination.Home,
     )
 
@@ -263,12 +262,6 @@ fun AppContent(
                     OutboundGroupListPage(
                         padding = padding,
                         createOnOpen = true,
-                        onBack = navigator::pop,
-                    )
-                }
-                entry<Route.ProxyAppList> {
-                    ProxyAppListPage(
-                        padding = padding,
                         onBack = navigator::pop,
                     )
                 }
@@ -741,7 +734,9 @@ private fun rememberHomeServiceControl(): HomeServiceControl {
                     state.copy(
                         proxyRunning = result.proxyRunning,
                         localProxyPort = result.appState?.localProxyPort ?: state.localProxyPort,
-                        singBoxControlPort = result.appState?.singBoxControlPort ?: state.singBoxControlPort,
+                        honkNativeApiPort = result.appState?.honkNativeApiPort ?: state.honkNativeApiPort,
+                        honkNativeApiSecret = result.appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                            ?: state.honkNativeApiSecret,
                     )
                 }
                 val serviceMessage = if (result.proxyRunning) {

@@ -263,7 +263,6 @@ internal fun AppState.withCanonicalManagedTagReferences(): AppState {
             }
         },
         routeFinal = resolve(routeFinal),
-        tunBypassRuleSetTags = tunBypassRuleSetTags.map(resolve),
         routeRules = routeRules.map { rule -> rule.withCanonicalManagedReferences(resolve) },
         dnsFinal = resolve(dnsFinal),
         routeDefaultDomainResolver = resolve(routeDefaultDomainResolver),
@@ -303,7 +302,6 @@ internal fun AppState.withReplacedManagedTag(
         selectorSelections = selectorSelections.mapKeys { entry -> resolve(entry.key) }
             .mapValues { entry -> resolve(entry.value) },
         routeFinal = resolve(routeFinal),
-        tunBypassRuleSetTags = tunBypassRuleSetTags.map(resolve),
         routeRules = routeRules.map { rule -> rule.withCanonicalManagedReferences(resolve) },
         dnsFinal = resolve(dnsFinal),
         routeDefaultDomainResolver = resolve(routeDefaultDomainResolver),
@@ -568,7 +566,6 @@ internal fun AppState.customResourceReferenceCounts(): Map<Int, Int> = buildMap 
     routeRules.forEach(::countRouteRule)
     dnsRules.forEach(::countDnsRule)
     dnsServers.forEach { server -> countReferences(server.hostsResourceIds.asSequence()) }
-    countRuleSetReferences(tunBypassRuleSetTags.asSequence())
 }
 
 internal fun AppState.withRemovedManagedResourceFiles(
@@ -582,7 +579,6 @@ internal fun AppState.withRemovedManagedResourceFiles(
         .mapTo(mutableSetOf()) { file -> managedCustomRuleSetTag(file.id, file.name) }
     if (removedTags.isEmpty()) return this
     return copy(
-        tunBypassRuleSetTags = tunBypassRuleSetTags.filterNot(removedTags::contains),
         dnsServers = dnsServers.map { server ->
             server.copy(hostsResourceIds = server.hostsResourceIds.filterNot(removedIds::contains))
         },

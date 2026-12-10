@@ -65,7 +65,12 @@ class AndroidAppStateStore private constructor(
     }
 
     suspend fun replaceAllAndAwaitPersistence(nextState: AppState) {
-        val canonicalNextState = nextState.withCanonicalManagedTagReferences().withCompatibleProxyAppListMode()
+        val withSecret = if (nextState.honkNativeApiSecret.isBlank()) {
+            nextState.copy(honkNativeApiSecret = settingsPreferences.getOrCreateHonkNativeApiSecret())
+        } else {
+            nextState
+        }
+        val canonicalNextState = withSecret.withCanonicalManagedTagReferences().withCompatibleProxyAppListMode()
         lateinit var previousState: AppState
         val replacementRevision = synchronized(updateLock) {
             previousState = mutableState.value
@@ -360,7 +365,7 @@ private fun AppState.isCheapNoopUpdate(previous: AppState): Boolean {
         dnsServers === previous.dnsServers &&
         dnsRules === previous.dnsRules &&
         externalInterfaces === previous.externalInterfaces &&
-        tunSharedNetworkInterfaces === previous.tunSharedNetworkInterfaces &&
+        atpdVpnBypassRoutes === previous.atpdVpnBypassRoutes &&
         ignoredInterfaces === previous.ignoredInterfaces &&
         privateAddressCidrs === previous.privateAddressCidrs &&
         proxyAppListSelectedApps === previous.proxyAppListSelectedApps &&
