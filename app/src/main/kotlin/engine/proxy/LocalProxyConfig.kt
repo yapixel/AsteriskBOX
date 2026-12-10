@@ -1,0 +1,116 @@
+// Copyright 2026, AsteriskBOX contributors
+// SPDX-License-Identifier: GPL-3.0
+
+package engine.proxy
+
+import app.AppState
+import app.DefaultHonkNativeApiPort
+import engine.network.findAvailableTcpPort
+import engine.network.isTcpPortAvailable
+import engine.network.NetworkDefaults
+import engine.network.toPortOrNull
+import java.util.concurrent.atomic.AtomicReference
+
+internal const val LocalProxyLoopbackAddress = NetworkDefaults.IPV4_LOOPBACK_ADDRESS
+private const val LocalProxyAllInterfacesAddress = NetworkDefaults.IPV4_ANY_ADDRESS
+
+internal data class LocalProxyOptions(
+    val listenAddress: String,
+    val port: Int,
+    val username: String,
+    val password: String,
+)
+
+internal object LocalProxyRuntime {
+    private val currentOptions = AtomicReference<LocalProxyOptions?>()
+
+    /** Reads the proxy of a tunnel hosted by another process; see [attachExternalSource]. */
+    @Volatile
+    private var externalSource: (() -> LocalProxyOptions?)? = null
+
+    fun update(options: LocalProxyOptions) {
+        currentOptions.set(options)
+    }
+
+    fun clear() {
+        currentOptions.set(null)
+    }
+
+    /**
+     * Lets [current] fall back to a runtime that lives in another process, such as the VPN
+     * Service. That runtime publishes its proxy itself, so it is read on demand instead of being
+     * mirrored here, and a process that just started sees it without asking for a status first.
+     */
+    fun attachExternalSource(source: () -> LocalProxyOptions?) {
+        externalSource = source
+    }
+
+    fun current(): LocalProxyOptions? {
+        return currentOptions.get() ?: externalSource?.invoke()
+    }
+}
+
+internal fun AppState.withResolvedDynamicLocalProxyPort(): AppState {
+    if (!enableDynamicLocalProxyPort) return this
+
+    val configuredPort = localProxyPort.toPortOrNull()
+    val listenAddress = localProxyListenAddress()
+    val excludedPorts = localProxyExcludedPorts()
+    val currentOptions = LocalProxyRuntime.current()
+    val canKeepConfiguredPort = configuredPort != null &&
+        configuredPort !in excludedPorts &&
+        (
+            isPortAvailable(listenAddress, configuredPort) ||
+                currentOptions?.matches(listenAddress, configuredPort) == true
+            )
+    val resolvedPort = when {
+        canKeepConfiguredPort -> configuredPort
+        else -> availablePort(listenAddress, excludedPorts) ?: configuredPort ?: 10_810
+    }
+    val resolvedPortText = resolvedPort.toString()
+    return if (localProxyPort == resolvedPortText) this else copy(localProxyPort = resolvedPortText)
+}
+
+internal fun AppState.toLocalProxyOptions(): LocalProxyOptions {
+    return LocalProxyOptions(
+        listenAddress = localProxyListenAddress(),
+        port = localProxyPort.toPortOrNull() ?: 10_810,
+        username = localProxyUsername.trim(),
+        password = localProxyPassword,
+    )
+}
+
+private fun AppState.localProxyListenAddress(): String {
+    return if (localProxyListenAllInterfaces) {
+        LocalProxyAllInterfacesAddress
+    } else {
+        LocalProxyLoopbackAddress
+    }
+}
+
+internal fun AppState.localProxyExcludedPorts(): Set<Int> {
+    return setOf(honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort)
+}
+
+private fun LocalProxyOptions.matches(listenAddress: String, port: Int): Boolean {
+    return this.port == port &&
+        (
+            this.listenAddress == listenAddress ||
+                this.listenAddress == LocalProxyAllInterfacesAddress &&
+                listenAddress == LocalProxyLoopbackAddress
+            )
+}
+
+internal fun availablePort(
+    listenAddress: String,
+    excludedPorts: Set<Int> = emptySet(),
+): Int? {
+    return findAvailableTcpPort(listenAddress, excludedPorts)
+}
+
+private fun isPortAvailable(
+    listenAddress: String,
+    port: Int,
+): Boolean {
+    return isTcpPortAvailable(listenAddress, port)
+}
