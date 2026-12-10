@@ -199,7 +199,10 @@ internal class AndroidProxyEngine(
             ),
         ).getOrThrow()
 
-        configureRuntimeApi(resolvedState.honkNativeApiPort, resolvedState.honkNativeApiSecret)
+        configureRuntimeApi(
+            resolvedState.honkNativeApiPort,
+            resolvedState.effectiveRuntimeApiSecret(),
+        )
 
         appliedRuntime = null
         try {
@@ -288,7 +291,10 @@ internal class AndroidProxyEngine(
 
         if (needsSupervisorRestart) {
             appliedRuntime = null
-            configureRuntimeApi(resolvedState.honkNativeApiPort, resolvedState.honkNativeApiSecret)
+            configureRuntimeApi(
+            resolvedState.honkNativeApiPort,
+            resolvedState.effectiveRuntimeApiSecret(),
+        )
             supervisor.restart().getOrThrow()
             awaitNativeApiReady(resolvedState.honkNativeApiPort)
             appliedRuntime = desiredRuntime
@@ -348,7 +354,13 @@ internal class AndroidProxyEngine(
                     ?: appState?.honkNativeApiPort?.takeIf { it in 1..65535 }
                     ?: DefaultHonkNativeApiPort
                 val secret = applied?.apiSecret
-                    ?: appState?.honkNativeApiSecret?.takeIf(String::isNotBlank)
+                    ?: appState?.let {
+                        if (it.honkNativeApiRemoteAccess) {
+                            ""
+                        } else {
+                            it.honkNativeApiSecret.takeIf(String::isNotBlank)
+                        }
+                    }
                 if (secret != null) {
                     configureRuntimeApi(port, secret)
                 }
@@ -368,7 +380,9 @@ internal class AndroidProxyEngine(
     }
 
     private fun compileConfigs(state: AppState): CompiledHurgeConfigs {
-        val atpConf = AtpConfigCompiler.compile(state.toAtpConfigSettings(state.honkNativeApiSecret))
+        val atpConf = AtpConfigCompiler.compile(
+            state.toAtpConfigSettings(state.effectiveRuntimeApiSecret()),
+        )
         val enableGoogleVpnMode = state.atpdVpnAutoMode ||
             state.atpdVpnTargetMode.equals(DefaultAtpdVpnTargetMode, ignoreCase = true)
         val compileResult = HonkDaeCompiler.compile(
@@ -483,10 +497,13 @@ internal class AndroidProxyEngine(
             "AppliedRuntime(apiPort=$apiPort, apiRemoteAccess=$apiRemoteAccess)"
     }
 
+    private fun AppState.effectiveRuntimeApiSecret(): String =
+        if (honkNativeApiRemoteAccess) "" else honkNativeApiSecret
+
     private fun AppState.toAppliedRuntime(compiled: CompiledHurgeConfigs) = AppliedRuntime(
         atpConf = compiled.atpConf,
         apiPort = honkNativeApiPort,
-        apiSecret = honkNativeApiSecret,
+        apiSecret = effectiveRuntimeApiSecret(),
         apiRemoteAccess = honkNativeApiRemoteAccess,
     )
 

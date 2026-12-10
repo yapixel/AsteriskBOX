@@ -386,10 +386,16 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         }
         appScope.launch {
             val initialState = stateStore.state.value
-            if (initialState.honkNativeApiPort in 1..65535 && initialState.honkNativeApiSecret.isNotBlank()) {
+            if (initialState.honkNativeApiPort in 1..65535 &&
+                (initialState.honkNativeApiRemoteAccess || initialState.honkNativeApiSecret.isNotBlank())
+            ) {
                 honkRuntime.configureApi(
                     port = initialState.honkNativeApiPort,
-                    secret = initialState.honkNativeApiSecret,
+                    secret = if (initialState.honkNativeApiRemoteAccess) {
+                        ""
+                    } else {
+                        initialState.honkNativeApiSecret
+                    },
                 )
             }
             runCatching {
