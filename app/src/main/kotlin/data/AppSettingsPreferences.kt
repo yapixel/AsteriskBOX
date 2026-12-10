@@ -155,6 +155,10 @@ internal class AppSettingsPreferences(
                 defaults.honkNativeApiPort,
             ).takeIf { it in 1..65535 } ?: defaults.honkNativeApiPort,
             honkNativeApiSecret = apiSecret,
+            honkNativeApiRemoteAccess = preferences.getBoolean(
+                KeyHonkNativeApiRemoteAccess,
+                defaults.honkNativeApiRemoteAccess,
+            ),
             atpdVpnAutoMode = preferences.getBoolean(
                 KeyAtpdVpnAutoMode,
                 defaults.atpdVpnAutoMode,
@@ -475,6 +479,7 @@ internal const val KeyHurgeProxyGroupLayout = "sing_box_proxy_group_layout"
 internal const val KeyHurgeProxySort = "sing_box_proxy_sort"
 internal const val KeyHonkNativeApiPort = "honk_native_api_port"
 internal const val KeyHonkNativeApiSecret = "honk_native_api_secret"
+internal const val KeyHonkNativeApiRemoteAccess = "honk_native_api_remote_access"
 internal const val KeyAtpdVpnAutoMode = "atpd_vpn_auto_mode"
 internal const val KeyAtpdVpnTargetMode = "atpd_vpn_target_mode"
 internal const val KeyAtpdVpnFallbackMode = "atpd_vpn_fallback_mode"

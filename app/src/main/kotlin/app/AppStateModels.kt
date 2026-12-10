@@ -291,6 +291,7 @@ internal fun AppState.toHonkCompileOptions(): HonkCompileOptions =
             else -> null
         },
         defaultFallbackOutbound = routeFinal.trim().takeIf(String::isNotEmpty),
+        nativeApiRemoteAccess = honkNativeApiRemoteAccess,
     )
 
 enum class ResourceFileKind(

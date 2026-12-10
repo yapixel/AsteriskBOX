@@ -269,10 +269,13 @@ internal fun SettingsHonkSection(
     honkWanInterface: String,
     coreLogLevel: String,
     honkNativeApiPort: Int,
+    honkNativeApiRemoteAccess: Boolean,
     onHonkDialModeChange: (String) -> Unit,
     onOpenWanInterface: () -> Unit,
     onCoreLogLevelChange: (String) -> Unit,
     onOpenNativeApiPort: () -> Unit,
+    onHonkNativeApiRemoteAccessChange: (Boolean) -> Unit,
+    onCopyMcpConfig: () -> Unit,
 ) {
     val logLevelLabels = settingsCoreLogLevelLabels()
     val normalizedLogLevel = normalizeHonkLogLevel(coreLogLevel)
@@ -319,10 +322,35 @@ internal fun SettingsHonkSection(
         ArrowPreference(
             title = stringResource(R.string.settings_honk_native_api_port),
             icon = Icons.Rounded.Hub,
-            summary = "127.0.0.1:$resolvedApiPort",
+            summary = if (honkNativeApiRemoteAccess) {
+                "0.0.0.0:$resolvedApiPort"
+            } else {
+                "127.0.0.1:$resolvedApiPort"
+            },
             onClick = onOpenNativeApiPort,
             accent = IconAccent.MaskBlueVariant,
         )
+        SwitchPreference(
+            title = stringResource(R.string.settings_honk_mcp_remote_access),
+            icon = Icons.Rounded.VpnLock,
+            summary = stringResource(R.string.settings_honk_mcp_remote_access_summary),
+            checked = honkNativeApiRemoteAccess,
+            onCheckedChange = onHonkNativeApiRemoteAccessChange,
+            accent = IconAccent.MaskGreen,
+        )
+        AnimatedVisibility(
+            visible = honkNativeApiRemoteAccess,
+            enter = AsteriskMotion.contentEnter(),
+            exit = AsteriskMotion.contentExit(),
+        ) {
+            ArrowPreference(
+                title = stringResource(R.string.settings_honk_mcp_copy_config),
+                icon = Icons.Rounded.SettingsEthernet,
+                summary = stringResource(R.string.settings_honk_mcp_copy_config_summary, resolvedApiPort),
+                onClick = onCopyMcpConfig,
+                accent = IconAccent.MaskCyan,
+            )
+        }
     }
 }
 

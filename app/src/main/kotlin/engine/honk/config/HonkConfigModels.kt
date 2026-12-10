@@ -63,4 +63,5 @@ data class HonkCompileOptions(
     val tcpCheckUrl: String = "https://www.gstatic.com/generate_204",
     val ipVersionPrefer: Int? = null,
     val defaultFallbackOutbound: String? = null,
+    val nativeApiRemoteAccess: Boolean = false,
 )

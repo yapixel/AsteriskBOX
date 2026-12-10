@@ -477,14 +477,17 @@ internal class AndroidProxyEngine(
         val atpConf: String,
         val apiPort: Int,
         val apiSecret: String,
+        val apiRemoteAccess: Boolean,
     ) {
-        override fun toString(): String = "AppliedRuntime(apiPort=$apiPort)"
+        override fun toString(): String =
+            "AppliedRuntime(apiPort=$apiPort, apiRemoteAccess=$apiRemoteAccess)"
     }
 
     private fun AppState.toAppliedRuntime(compiled: CompiledHurgeConfigs) = AppliedRuntime(
         atpConf = compiled.atpConf,
         apiPort = honkNativeApiPort,
         apiSecret = honkNativeApiSecret,
+        apiRemoteAccess = honkNativeApiRemoteAccess,
     )
 
     private companion object {

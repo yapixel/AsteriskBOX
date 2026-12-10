@@ -142,6 +142,7 @@ internal object HonkDaeCompiler {
                 apiPort = apiPort,
                 apiSecret = validatedSecret,
                 enableGoogleVpnMode = enableGoogleVpnMode,
+                remoteAccess = options.nativeApiRemoteAccess,
             )
         }
 
@@ -678,7 +679,10 @@ internal object HonkDaeCompiler {
             )
         }
 
-        val fallbackUpstream = upstreams.first().name
+        val fallbackUpstream = upstreams
+            .firstOrNull { !it.uri.startsWith("tailscale://") }
+            ?.name
+            ?: upstreams.first().name
         val sortedRules = state.dnsRules.sortedWith(compareBy<DnsRuleEntity>({ it.position }, { it.id }))
         val requestRules = mutableListOf<String>()
 
@@ -704,6 +708,25 @@ internal object HonkDaeCompiler {
             )
             if (compiledLine != null) {
                 requestRules += compiledLine
+            }
+        }
+
+        if (tailscales.entries.isNotEmpty()) {
+            val existingTsUpstream = upstreams.firstOrNull { it.uri.startsWith("tailscale://") }
+            val tsUpstreamName = existingTsUpstream?.name ?: run {
+                val synthesized = allocateUniqueLowercaseName("ts_dns", usedUpstreamNames)
+                upstreams += CompiledDnsUpstream(
+                    name = synthesized,
+                    uri = "tailscale://${tailscales.entries.first().name}",
+                    detourTarget = null,
+                )
+                synthesized
+            }
+            val hasTsMagicRule = requestRules.any { line ->
+                line.endsWith("-> $tsUpstreamName") && line.contains("regex:")
+            }
+            if (!hasTsMagicRule) {
+                requestRules.add(0, "qname(suffix: ts.net, regex: '^[^.]+\\.?$') -> $tsUpstreamName")
             }
         }
 
@@ -1016,6 +1039,15 @@ internal object HonkDaeCompiler {
         if (distinctSubDomains.isNotEmpty()) {
             val args = distinctSubDomains.joinToString(", ") { "full: ${HonkDaeQuoting.quoteIfNeeded(it)}" }
             compiledRules.add(0, "domain($args) -> direct")
+        }
+
+        if (tailscales.entries.isNotEmpty()) {
+            val hasTailscaleRoute = tailscales.entries.any { ts ->
+                compiledRules.any { it.endsWith("-> ${ts.name}") }
+            }
+            if (!hasTailscaleRoute) {
+                compiledRules.add(0, "dip(100.64.0.0/10, fd7a:115c:a1e0::/48) -> ${tailscales.entries.first().name}")
+            }
         }
 
         if (enableGoogleVpnMode && !hasGoogleVpnRule) {
@@ -1567,13 +1599,21 @@ internal object HonkDaeCompiler {
         apiPort: Int,
         apiSecret: String,
         enableGoogleVpnMode: Boolean,
+        remoteAccess: Boolean = false,
     ) {
         appendLine("experimental {")
         appendLine("    native_api {")
         appendLine("        enabled: true")
-        appendLine("        listen: ${HonkDaeQuoting.quoteSingle("127.0.0.1:$apiPort")}")
-        appendLine("        secret: ${HonkDaeQuoting.quoteSingle(apiSecret)}")
-        appendLine("        allow_anonymous_loopback: false")
+        if (remoteAccess) {
+            appendLine("        listen: ${HonkDaeQuoting.quoteSingle("0.0.0.0:$apiPort")}")
+            appendLine("        allow_tailscale: true")
+            appendLine("        deny_public: true")
+            appendLine("        config_write: true")
+        } else {
+            appendLine("        listen: ${HonkDaeQuoting.quoteSingle("127.0.0.1:$apiPort")}")
+            appendLine("        secret: ${HonkDaeQuoting.quoteSingle(apiSecret)}")
+            appendLine("        allow_anonymous_loopback: false")
+        }
         appendLine("        record_flows: true")
         appendLine("        record_traffic: true")
         appendLine("        record_memory: true")

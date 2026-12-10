@@ -73,6 +73,7 @@ internal fun AppState.preferenceValues(): Map<String, AppPreferenceValue> = buil
     if (honkNativeApiSecret.isNotBlank()) {
         string(KeyHonkNativeApiSecret, honkNativeApiSecret)
     }
+    boolean(KeyHonkNativeApiRemoteAccess, honkNativeApiRemoteAccess)
     boolean(KeyAtpdVpnAutoMode, atpdVpnAutoMode)
     string(KeyAtpdVpnTargetMode, atpdVpnTargetMode)
     string(KeyAtpdVpnFallbackMode, atpdVpnFallbackMode)

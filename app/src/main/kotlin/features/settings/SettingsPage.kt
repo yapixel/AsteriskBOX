@@ -413,6 +413,7 @@ private fun SettingsContent(
                     honkWanInterface = resolvedWan,
                     coreLogLevel = appState.coreLogLevel,
                     honkNativeApiPort = resolvedApiPort,
+                    honkNativeApiRemoteAccess = appState.honkNativeApiRemoteAccess,
                     onHonkDialModeChange = { dialMode ->
                         val normalized = normalizeHonkDialMode(dialMode)
                         updateAppState { state -> state.copy(honkDialMode = normalized) }
@@ -425,6 +426,32 @@ private fun SettingsContent(
                         }
                     },
                     onOpenNativeApiPort = { sheetState.openNativeApiPort(appState) },
+                    onHonkNativeApiRemoteAccessChange = { enabled ->
+                        if (enabled != appState.honkNativeApiRemoteAccess) {
+                            updateAppState { state ->
+                                state.copy(honkNativeApiRemoteAccess = enabled)
+                            }
+                        }
+                    },
+                    onCopyMcpConfig = {
+                        val snippet = """
+                            default_device = "hurge"
+
+                            [devices.hurge]
+                            url = "http://<tailscale-or-lan-ip>:$resolvedApiPort"
+                        """.trimIndent()
+                        val clipboard = context.getSystemService(
+                            android.content.ClipboardManager::class.java,
+                        )
+                        clipboard?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("honk-mcp config.toml", snippet),
+                        )
+                        services.appScope.launch {
+                            tipNotifier.show(
+                                resources.getString(R.string.settings_honk_mcp_copied),
+                            )
+                        }
+                    },
                 )
             }
             settingsSection("settings_supervisor") {

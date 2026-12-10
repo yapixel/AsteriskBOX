@@ -1584,6 +1584,11 @@
     <string name="settings_honk_wan_interface_summary">Egress interface bound by honk; keep auto unless targeting a specific interface</string>
     <string name="settings_honk_native_api_port">Native API port</string>
     <string name="settings_honk_native_api_port_summary">Loopback REST/SSE port (127.0.0.1) used for runtime telemetry and hot reload</string>
+    <string name="settings_honk_mcp_remote_access">Allow LAN &amp; Tailscale MCP access</string>
+    <string name="settings_honk_mcp_remote_access_summary">Passwordless Native API over private interfaces &amp; Tailscale; public internet blocked</string>
+    <string name="settings_honk_mcp_copy_config">Copy honk-mcp config</string>
+    <string name="settings_honk_mcp_copy_config_summary">Copy config.toml template for port %1$d</string>
+    <string name="settings_honk_mcp_copied">Copied honk-mcp config template</string>
     <string name="settings_atpd_supervisor">Supervisor &amp; Google VPN</string>
     <string name="settings_atpd_boot_script_summary">Install /data/adb/service.d/hurge_start.sh for boot startup</string>
     <string name="settings_atpd_vpn_auto_mode">Google VPN auto-switch</string>

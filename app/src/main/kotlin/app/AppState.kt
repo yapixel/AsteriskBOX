@@ -66,6 +66,7 @@ data class AppState(
     val hurgeProxySort: Int = HurgeProxySortDefault,
     val honkNativeApiPort: Int = DefaultHonkNativeApiPort,
     val honkNativeApiSecret: String = "",
+    val honkNativeApiRemoteAccess: Boolean = false,
     val atpdVpnAutoMode: Boolean = true,
     val atpdVpnTargetMode: String = DefaultAtpdVpnTargetMode,
     val atpdVpnFallbackMode: String = DefaultAtpdVpnFallbackMode,
@@ -226,6 +227,7 @@ internal fun AppState.runtimeConfigChangedFrom(previous: AppState): Boolean {
         connectionTestUnifiedDelay != previous.connectionTestUnifiedDelay ||
         honkNativeApiPort != previous.honkNativeApiPort ||
         honkNativeApiSecret != previous.honkNativeApiSecret ||
+        honkNativeApiRemoteAccess != previous.honkNativeApiRemoteAccess ||
         atpdVpnAutoMode != previous.atpdVpnAutoMode ||
         atpdVpnTargetMode != previous.atpdVpnTargetMode ||
         atpdVpnFallbackMode != previous.atpdVpnFallbackMode ||

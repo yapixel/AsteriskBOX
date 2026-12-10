@@ -519,6 +519,44 @@ class HonkDaeCompilerTest {
     }
 
     @Test
+    fun tailscaleEndpointAutoEmitsMagicDnsAndTailnetRouting() {
+        val tsEndpoint = EndpointEntity(
+            id = 1,
+            position = 0,
+            remarks = "ts",
+            type = "tailscale",
+            json = """{"type":"tailscale","hostname":"y700"}""",
+        )
+        val result = HonkDaeCompiler.compile(
+            state = PersistedAppState(endpoints = listOf(tsEndpoint)),
+            apiPort = 9080,
+            apiSecret = "0123456789abcdef0123456789abcdef",
+            enableGoogleVpnMode = false,
+        )
+        val dae = result.daeText
+        assertTrue(dae.contains("tailscale://ts"))
+        assertTrue(dae.contains("qname(suffix: ts.net, regex: '^[^.]+\\.?$') ->"))
+        assertTrue(dae.contains("dip(100.64.0.0/10, fd7a:115c:a1e0::/48) -> ts"))
+    }
+
+    @Test
+    fun remoteMcpAccessEmitsNonPublicTailscaleListenerWithoutSecret() {
+        val result = HonkDaeCompiler.compile(
+            state = PersistedAppState(),
+            apiPort = 9080,
+            apiSecret = "0123456789abcdef0123456789abcdef",
+            enableGoogleVpnMode = false,
+            options = HonkCompileOptions(nativeApiRemoteAccess = true),
+        )
+        val dae = result.daeText
+        assertTrue(dae.contains("listen: '0.0.0.0:9080'"))
+        assertTrue(dae.contains("allow_tailscale: true"))
+        assertTrue(dae.contains("deny_public: true"))
+        assertTrue(dae.contains("config_write: true"))
+        assertFalse(dae.contains("secret:"))
+    }
+
+    @Test
     fun emptySelectorAfterSkippingUnsupportedMembersIsOmittedWithWarning() {
         val validNode = OutboundEntity(
             id = 1,
