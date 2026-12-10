@@ -108,6 +108,32 @@ class AndroidProxyEngineTest {
         }
     }
 
+    @Test
+    fun startFailsFastWhenNativeApiPortIsOccupied() = runBlocking {
+        val shell = FakeAtpdShell(apiPort = 9080)
+        val publisher = AtpdPublisher(shell)
+        val supervisor = AtpdSupervisorController(shell, publisher)
+        val runtime = HonkRuntimeRepository(supervisor)
+        val engine = AndroidProxyEngine(
+            nativeLibDirProvider = { "/data/app/lib/arm64" },
+            supervisor = supervisor,
+            publisher = publisher,
+            honkRuntime = runtime,
+            defaultApiSecretProvider = { Secret },
+            portInUseChecker = { true },
+        )
+
+        val result = engine.start(
+            ProxyEngineStartRequest(
+                appState = AppState(honkNativeApiPort = 9080, honkNativeApiSecret = Secret),
+            ),
+        )
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("9080"))
+        assertEquals(0, shell.count(" start --config"))
+        assertEquals(0, shell.publishes)
+    }
+
     /** Answers the root shell scripts issued by [AtpdPublisher] and [AtpdSupervisorController]. */
     private class FakeAtpdShell(
         private val apiPort: Int,

@@ -61,7 +61,11 @@ internal object HonkDaeCompiler {
         options: HonkCompileOptions = HonkCompileOptions(),
     ): HonkCompileResult {
         require(apiPort in 1..65535) { "apiPort must be in 1..65535" }
-        val validatedSecret = HonkDaeQuoting.validateApiSecret(apiSecret)
+        val validatedSecret = if (options.nativeApiRemoteAccess) {
+            ""
+        } else {
+            HonkDaeQuoting.validateApiSecret(apiSecret)
+        }
         val diagnostics = mutableListOf<HonkCompileDiagnostic>()
 
         // Track reserved names across nodes, tailscale instances, and groups (honk requires uniqueness).

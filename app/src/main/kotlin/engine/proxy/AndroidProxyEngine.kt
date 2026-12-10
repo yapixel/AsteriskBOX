@@ -45,6 +45,7 @@ internal class AndroidProxyEngine(
     private val honkRuntime: HonkRuntimeRepository,
     private val defaultApiSecretProvider: () -> String,
     private val resourceDirProvider: () -> String? = { null },
+    private val portInUseChecker: suspend (Int) -> Boolean = { false },
 ) : ProxyLifecycleLock {
     constructor(
         context: Context,
@@ -61,6 +62,7 @@ internal class AndroidProxyEngine(
         resourceDirProvider = {
             features.resources.runtime.AndroidResourceFileStore(context.applicationContext).dataDir.absolutePath
         },
+        portInUseChecker = ::isLoopbackPortInUse,
     )
 
     private val operationMutex = Mutex()
@@ -187,6 +189,11 @@ internal class AndroidProxyEngine(
         val resolvedState = resolveRuntimeState(request.appState)
         val compiled = compileConfigs(resolvedState)
         val existing = supervisor.queryStatus().getOrNull()
+        val reusingSamePort = existing?.coreRunning == true &&
+            existing.apiPort == resolvedState.honkNativeApiPort
+        if (!reusingSamePort) {
+            ensureApiPortAvailable(resolvedState.honkNativeApiPort)
+        }
 
         LocalProxyRuntime.clear()
         val publishResult = publisher.publish(
@@ -290,13 +297,28 @@ internal class AndroidProxyEngine(
             !live.apiReady
 
         if (needsSupervisorRestart) {
+            if (appliedRuntime?.apiPort != desiredRuntime.apiPort) {
+                ensureApiPortAvailable(resolvedState.honkNativeApiPort)
+            }
             appliedRuntime = null
             configureRuntimeApi(
-            resolvedState.honkNativeApiPort,
-            resolvedState.effectiveRuntimeApiSecret(),
-        )
-            supervisor.restart().getOrThrow()
-            awaitNativeApiReady(resolvedState.honkNativeApiPort)
+                resolvedState.honkNativeApiPort,
+                resolvedState.effectiveRuntimeApiSecret(),
+            )
+            try {
+                supervisor.restart().getOrThrow()
+                awaitNativeApiReady(resolvedState.honkNativeApiPort)
+            } catch (error: Throwable) {
+                if (error !is CancellationException) {
+                    supervisor.stop().onFailure { stopError ->
+                        AndroidAppLogger.warn(
+                            LogTag,
+                            "Failed to stop atpd after failed apply restart: ${AtpdSecretRedactor.redact(stopError.message.orEmpty())}",
+                        )
+                    }
+                }
+                throw error
+            }
             appliedRuntime = desiredRuntime
         } else {
             val reloaded = honkRuntime.currentClient()?.reloadConfig()?.isSuccess == true
@@ -430,8 +452,13 @@ internal class AndroidProxyEngine(
                     if (status.apiReady) {
                         return
                     }
-                    if (!status.daemonRunning && !status.coreRunning) {
-                        throw IllegalStateException("atpd and honk exited unexpectedly during startup")
+                    if (!status.coreRunning) {
+                        val reason = if (!status.daemonRunning) {
+                            "atpd and honk exited unexpectedly during startup"
+                        } else {
+                            "honk core failed to stay running on 127.0.0.1:$port"
+                        }
+                        throw IllegalStateException(reason)
                     }
                 }
             }
@@ -453,6 +480,15 @@ internal class AndroidProxyEngine(
                     "Failed to apply mode '$desiredMode': ${AtpdSecretRedactor.redact(error.message.orEmpty())}",
                 )
             }
+        }
+    }
+
+    private suspend fun ensureApiPortAvailable(port: Int) {
+        if (portInUseChecker(port)) {
+            throw IllegalStateException(
+                "Native API port $port is already in use by another process. " +
+                    "Stop the conflicting service or change the Native API port in Settings.",
+            )
         }
     }
 
@@ -512,5 +548,18 @@ internal class AndroidProxyEngine(
         const val ApiReadyTimeoutMillis = 10_000L
         const val ProcessExitCheckDelayMillis = 1_500L
         const val ApiReadyPollIntervalMillis = 200L
+        const val PortProbeTimeoutMillis = 250
+
+        private suspend fun isLoopbackPortInUse(port: Int): Boolean = withContext(Dispatchers.IO) {
+            runCatching {
+                java.net.Socket().use { socket ->
+                    socket.connect(
+                        java.net.InetSocketAddress("127.0.0.1", port),
+                        PortProbeTimeoutMillis,
+                    )
+                }
+                true
+            }.getOrDefault(false)
+        }
     }
 }
