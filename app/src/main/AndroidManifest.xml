@@ -173,17 +173,6 @@
             android:name="features.quicksettings.QuickSettingsTileRefreshReceiver"
             android:exported="false" />
 
-        <!-- Runs in the ":service" process beside the VPN Service, so showing traffic statistics
-             never keeps the UI process alive, in VPN and ROOT modes alike. -->
-        <service
-            android:name="engine.stats.SingBoxTrafficStatsNotificationService"
-            android:exported="false"
-            android:process=":service"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Displays current upload and download speed and accumulated sing-box proxy traffic in an ongoing notification while the user-enabled proxy is running." />
-        </service>
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"

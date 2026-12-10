@@ -3,7 +3,7 @@
 
 @file:Suppress("UnstableApiUsage")
 
-rootProject.name = "MidoriBOX"
+rootProject.name = "Hurge"
 
 pluginManagement {
     repositories {
@@ -38,6 +38,3 @@ dependencyResolutionManagement {
 }
 
 include(":app")
-include(":asteriskd")
-include(":bpfmatcher")
-include(":enhance")

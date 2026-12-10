@@ -5,9 +5,3 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
 }
-
-tasks.register<UpdateResourceFileAssetsTask>("updateResourceFileAssets") {
-    singBoxVersion.set(ProjectConfig.SING_BOX_VERSION)
-    singBoxLocalPath.set(project.findProperty("singbox.local") as? String ?: "")
-    resourceFileAssetsDir.set(layout.projectDirectory.dir("app/build/generated/resourceFileAssets"))
-}

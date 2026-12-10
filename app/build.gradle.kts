@@ -75,7 +75,7 @@ android {
     buildTypes {
         debug {
             // Installs side by side with a release build: application id
-            // org.asterisk.zcc.abox.debug and a DEV-badged launcher icon from
+            // app.hurge.io.debug and a DEV-badged launcher icon from
             // src/debug/res.
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
@@ -129,10 +129,6 @@ android {
     }
 }
 
-tasks.named("preBuild") {
-    dependsOn(rootProject.tasks.named("updateResourceFileAssets"))
-}
-
 dependencies {
     implementation(libs.compose.ui)
     implementation(libs.haze)
@@ -150,9 +146,6 @@ dependencies {
     implementation(libs.androidx.window)
     implementation(libs.coil)
     implementation(libs.coil.compose)
-    implementation(dependencies.project(":asteriskd"))
-    implementation(dependencies.project(":enhance"))
-    implementation(dependencies.project(":bpfmatcher"))
     implementation(libs.ktor.http)
     implementation(libs.kage)
     implementation(libs.kotlinx.serialization.json)
@@ -179,7 +172,7 @@ val generateProjectInfo = tasks.register<GenerateProjectInfoTask>("generateProje
     projectName.set(ProjectConfig.PROJECT_NAME)
     versionName.set(ProjectConfig.VERSION_NAME)
     versionCode.set(getGitVersionCode())
-    singBoxVersion.set(ProjectConfig.SING_BOX_VERSION)
+    honkVersion.set(ProjectConfig.HONK_VERSION)
     outputDirectory.set(generatedSrcDir.map { it.dir("kotlin") })
 }
 
@@ -200,7 +193,6 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateProjectInfo) { task ->
             task.outputDirectory
         }
-        variant.sources.assets?.addStaticSourceDirectory("build/generated/resourceFileAssets")
     }
 }
 

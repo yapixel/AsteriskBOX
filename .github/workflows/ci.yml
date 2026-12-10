@@ -1,23 +1,24 @@
-name: CI Build
+name: Hurge CI
 
-run-name: sing-box branch - ${{ github.event.inputs.core_branch || 'core' }}
+run-name: Hurge CI (atpd=${{ github.event.inputs.atpd_ref || 'main' }}, honk=${{ github.event.inputs.honk_ref || 'android' }})
 
 on:
   push:
     branches:
       - main
+      - feat/hurge
   workflow_dispatch:
     inputs:
-      core_branch:
-        description: "sing-box branch"
-        required: true
-        type: choice
-        default: "core"
-        options:
-          - "core"
-          - "core-next"
-          - "core-stable"
-
+      atpd_ref:
+        description: "atpd-project/atpd ref (branch, tag, or SHA)"
+        required: false
+        type: string
+        default: "main"
+      honk_ref:
+        description: "atpd-project/honk ref (branch, tag, or SHA)"
+        required: false
+        type: string
+        default: "android"
 
 # Read-only by default; only the publish job below can write releases.
 permissions:
@@ -28,96 +29,230 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-sing-box:
-    name: Build (${{ matrix.target.goarch }})
+  build-atpd:
+    name: Build atpd (arm64-v8a)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - goarch: arm64
-            compiler: aarch64-linux-android35-clang
-    env:
-      BASE_TAGS: with_quic,with_ebpf,with_wireguard,with_tailscale,badlinkname,tfogo_checklinkname0
     steps:
-      - name: Resolve core commit SHA
-        id: core-ref
+      - name: Resolve atpd commit SHA
+        id: atpd-ref
         env:
           GH_TOKEN: ${{ github.token }}
-          CORE_BRANCH: ${{ github.event.inputs.core_branch || 'core' }}
-          COMPILER: ${{ matrix.target.compiler }}
+          ATPD_REF: ${{ github.event.inputs.atpd_ref || 'main' }}
         run: |
-          sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${CORE_BRANCH}" --jq '.sha')"
+          set -euo pipefail
+          sha="$(gh api "repos/atpd-project/atpd/commits/${ATPD_REF}" --jq '.sha')"
           if [ -z "$sha" ]; then
-            echo "::error::Unable to resolve commit SHA for branch ${CORE_BRANCH}."
+            echo "::error::Unable to resolve commit SHA for atpd-project/atpd@${ATPD_REF}."
             exit 1
           fi
-          tags_hash="$(printf '%s|%s' "$BASE_TAGS" "$COMPILER" | sha256sum | cut -c1-12)"
-          echo "branch=${CORE_BRANCH}" >> "$GITHUB_OUTPUT"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-          echo "tags_hash=${tags_hash}" >> "$GITHUB_OUTPUT"
 
-      - name: Cache sing-box binary
-        id: core-cache
+      - name: Cache libatpd.so
+        id: atpd-cache
         uses: actions/cache@v4
         with:
-          path: sing-box.xz
-          key: sing-box-${{ matrix.target.goarch }}-${{ steps.core-ref.outputs.branch }}-${{ steps.core-ref.outputs.sha }}-r29-${{ steps.core-ref.outputs.tags_hash }}
+          path: libatpd.so
+          key: atpd-arm64-${{ steps.atpd-ref.outputs.sha }}-r29-api26
 
-      - name: Checkout sing-box
-        if: steps.core-cache.outputs.cache-hit != 'true'
+      - name: Checkout atpd
+        if: steps.atpd-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v7
         with:
-          ref: ${{ steps.core-ref.outputs.sha }}
-          fetch-depth: 0
-          # Third-party build scripts and Go modules run in this job; don't leave a token in .git/config.
+          repository: atpd-project/atpd
+          ref: ${{ steps.atpd-ref.outputs.sha }}
           persist-credentials: false
 
-      - name: Setup Go
-        if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/setup-go@v6
+      - name: Install Rust and Android target
+        if: steps.atpd-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: go.mod
+          targets: aarch64-linux-android
 
-      - name: Setup Android NDK
-        if: steps.core-cache.outputs.cache-hit != 'true'
+      - name: Cache Cargo artifacts
+        if: steps.atpd-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: atpd-ndk-r29-api26
+          cache-on-failure: true
+
+      - name: Run atpd unit tests
+        if: steps.atpd-cache.outputs.cache-hit != 'true'
+        run: cargo test --locked
+
+      - name: Setup Android NDK r29
+        if: steps.atpd-cache.outputs.cache-hit != 'true'
         id: setup-ndk
         uses: nttld/setup-ndk@v1
         with:
           ndk-version: r29
 
-      - name: Build with eBPF
-        if: steps.core-cache.outputs.cache-hit != 'true'
+      - name: Build and strip libatpd.so
+        if: steps.atpd-cache.outputs.cache-hit != 'true'
         env:
-          CGO_ENABLED: "1"
-          GOOS: android
-          GOARCH: ${{ matrix.target.goarch }}
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-          CC: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.target.compiler }}
-          CGO_CFLAGS: "-O3 -DNDEBUG -fvisibility=hidden -ffunction-sections -fdata-sections"
         run: |
-          tags="${BASE_TAGS}"
-          if tr ',' '\n' < release/DEFAULT_BUILD_TAGS_OTHERS | grep -qx with_gvisor; then
-            tags="${tags},with_gvisor"
-          fi
-          export TAGS="${tags}"
-          make build
-          "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -s sing-box || llvm-strip -s sing-box || strip -s sing-box
-          # ARM64 BCJ filter shrinks the stripped binary by ~9% (decoded by org.tukaani:xz >= 1.10).
-          # 8 MiB dictionary: the app decodes on the Java heap
-          xz --arm64 --lzma2=preset=9e,dict=8MiB sing-box
+          set -euo pipefail
+          toolchain="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cc="${toolchain}/aarch64-linux-android26-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$cc"
+          export CC_aarch64_linux_android="$cc"
+          export AR_aarch64_linux_android="${toolchain}/llvm-ar"
+          cargo build --locked --release --target aarch64-linux-android
+          "${toolchain}/llvm-strip" -s target/aarch64-linux-android/release/atpd
+          install -m 0755 target/aarch64-linux-android/release/atpd libatpd.so
+          "${toolchain}/llvm-readelf" -h libatpd.so | grep -q 'Machine:.*AArch64'
 
-      - name: Upload sing-box binary
+      - name: Upload libatpd.so
         uses: actions/upload-artifact@v7
         with:
-          name: sing-box-arm64
-          path: sing-box.xz
+          name: atpd-arm64
+          path: libatpd.so
+          if-no-files-found: error
+
+  build-honk:
+    name: Build honk-core (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ANDROID_API_LEVEL: 29
+      ANDROID_TARGET: aarch64-linux-android
+      HONK_ANDROID_FEATURES: ebpf,native-api,rprx,tailscale
+      CARGO_BUILD_JOBS: 4
+    steps:
+      - name: Resolve honk commit SHA
+        id: honk-ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HONK_REF: ${{ github.event.inputs.honk_ref || 'android' }}
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/atpd-project/honk/commits/${HONK_REF}" --jq '.sha')"
+          if [ -z "$sha" ]; then
+            echo "::error::Unable to resolve commit SHA for atpd-project/honk@${HONK_REF}."
+            exit 1
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache libhonk_core.so
+        id: honk-cache
+        uses: actions/cache@v4
+        with:
+          path: libhonk_core.so
+          key: honk-core-arm64-${{ steps.honk-ref.outputs.sha }}-r29-api29-ebpf-native-api-rprx-tailscale
+
+      - name: Checkout honk
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: atpd-project/honk
+          ref: ${{ steps.honk-ref.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read Rust toolchains
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        id: toolchain
+        run: |
+          set -euo pipefail
+          stable="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml)"
+          ebpf="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' crates/honk-ebpf/rust-toolchain.toml)"
+          test -n "$stable"
+          test -n "$ebpf"
+          echo "stable=${stable}" >> "$GITHUB_OUTPUT"
+          echo "ebpf=${ebpf}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust stable and Android target
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.stable }}
+          targets: aarch64-linux-android
+
+      - name: Install Rust nightly for honk-ebpf
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.ebpf }}
+          components: rust-src, llvm-tools
+
+      - name: Cache Cargo artifacts
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: honk-ndk-r29-api29-${{ steps.toolchain.outputs.stable }}
+          cache-on-failure: true
+
+      - name: Install build dependencies and pinned bpf-linker
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y cmake libclang-dev ninja-build zstd
+          source .github/ci/pins.env
+          archive="${RUNNER_TEMP}/bpf-linker.tar.zst"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+            -o "$archive" \
+            "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VERSION}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "${BPF_LINKER_SHA256}  ${archive}" | sha256sum -c -
+          cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+          mkdir -p "$cargo_bin"
+          zstd -dc "$archive" | tar -xf - -C "$cargo_bin"
+          export PATH="${cargo_bin}:${PATH}"
+          echo "$cargo_bin" >> "$GITHUB_PATH"
+          bpf-linker --version
+
+      - name: Build and verify honk-ebpf object
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        working-directory: crates/honk-ebpf
+        env:
+          EBPF_TOOLCHAIN: ${{ steps.toolchain.outputs.ebpf }}
+        run: |
+          set -euo pipefail
+          unset RUSTFLAGS
+          cargo +"${EBPF_TOOLCHAIN}" build --release -Zbuild-std=core --target bpfel-unknown-none
+          sysroot="$(rustc +"${EBPF_TOOLCHAIN}" --print sysroot)"
+          objcopy="$(find "$sysroot" -name rust-objcopy -type f | head -n 1)"
+          test -n "$objcopy"
+          object="target/bpfel-unknown-none/release/honk-ebpf"
+          LD_LIBRARY_PATH="${sysroot}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            "$objcopy" --remove-section='.debug_*' --remove-section='.rel.debug_*' "$object"
+          readelf -S "$object" | grep -q '\.BTF'
+          printf '%s' "$EBPF_TOOLCHAIN" > "${object}.toolchain"
+
+      - name: Setup Android NDK r29
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r29
+
+      - name: Build and strip libhonk_core.so
+        if: steps.honk-cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          ci/build-android.sh
+          toolchain="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "${toolchain}/llvm-strip" -s "target/${ANDROID_TARGET}/release/honk-core"
+          install -m 0755 "target/${ANDROID_TARGET}/release/honk-core" libhonk_core.so
+
+      - name: Upload libhonk_core.so
+        uses: actions/upload-artifact@v7
+        with:
+          name: honk-core-arm64
+          path: libhonk_core.so
+          if-no-files-found: error
 
   compile:
-    name: Build MidoriBOX APK
-    needs: build-sing-box
+    name: Build Hurge APK
+    needs: [build-atpd, build-honk]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -131,18 +266,25 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-          # Initialize submodules before parallel Gradle sync tasks can contend for .git/config.
-          submodules: recursive
 
-      - name: Download sing-box binary
+      - name: Download libatpd.so
         uses: actions/download-artifact@v8
         with:
-          name: sing-box-arm64
-          path: sing-box
+          name: atpd-arm64
+          path: app/src/main/jniLibs/arm64-v8a
 
-      - name: Prepare sing-box binary
+      - name: Download libhonk_core.so
+        uses: actions/download-artifact@v8
+        with:
+          name: honk-core-arm64
+          path: app/src/main/jniLibs/arm64-v8a
+
+      - name: Verify injected native binaries
         run: |
-          chmod +r sing-box/sing-box.xz || true
+          set -euo pipefail
+          ls -lh app/src/main/jniLibs/arm64-v8a/libatpd.so app/src/main/jniLibs/arm64-v8a/libhonk_core.so
+          test -s app/src/main/jniLibs/arm64-v8a/libatpd.so
+          test -s app/src/main/jniLibs/arm64-v8a/libhonk_core.so
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
@@ -217,10 +359,38 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
 
-      - name: Assemble APK
-        run: ./gradlew --no-daemon :app:assembleRelease -x lintVitalRelease -Dorg.gradle.jvmargs="-Xmx7168M -Dfile.encoding=UTF-8" -Pandroid.splits.abi.include=arm64-v8a -Psingbox.local=${{ github.workspace }}/sing-box/sing-box.xz
+      - name: Test, lint, and assemble debug APK
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -Dorg.gradle.jvmargs="-Xmx7168M -Dfile.encoding=UTF-8" -Pandroid.splits.abi.include=arm64-v8a
 
-      - name: Sign APK
+      - name: Audit APK payload and merged manifest
+        run: |
+          set -euo pipefail
+          debug_apk="app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
+          test -f "$debug_apk"
+          entries="$(unzip -l "$debug_apk")"
+          echo "$entries" | grep -q 'lib/arm64-v8a/libatpd\.so'
+          echo "$entries" | grep -q 'lib/arm64-v8a/libhonk_core\.so'
+          if echo "$entries" | grep -Eq 'libbox|asteriskd|sing-box'; then
+            echo "::error::Unexpected legacy payload found in $debug_apk"
+            echo "$entries" | grep -E 'libbox|asteriskd|sing-box'
+            exit 1
+          fi
+          merged_manifest="$(find app/build/intermediates/merged_manifests/debug -name AndroidManifest.xml -print -quit)"
+          test -n "$merged_manifest"
+          if grep -Eq 'BIND_VPN_SERVICE|VpnService' "$merged_manifest"; then
+            echo "::error::Unexpected VPN declaration found in $merged_manifest"
+            grep -En 'BIND_VPN_SERVICE|VpnService' "$merged_manifest"
+            exit 1
+          fi
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Hurge-debug
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+
+      - name: Assemble and sign release APK
         id: sign
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE }}
@@ -229,12 +399,13 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Signing secret for $name is not configured."
-              exit 1
-            fi
-          done
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Signing secrets are not configured; skipping release APK build."
+            exit 0
+          fi
+
+          ./gradlew --no-daemon :app:assembleRelease -x lintVitalRelease -Dorg.gradle.jvmargs="-Xmx7168M -Dfile.encoding=UTF-8" -Pandroid.splits.abi.include=arm64-v8a
+
           keystore="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$keystore"' EXIT
           echo "$KEYSTORE_BASE64" | base64 -d > "$keystore"
@@ -265,21 +436,22 @@ jobs:
           VERSION_CODE=$(git rev-list --count HEAD)
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          RENAMED="app/build/outputs/apk/release/MidoriBOX-${VERSION_CODE}-arm64-v8a-release.apk"
+          RENAMED="app/build/outputs/apk/release/Hurge-${VERSION_CODE}-arm64-v8a-release.apk"
           mv "$APK" "$RENAMED"
 
-      - name: Upload APK
+      - name: Upload release APK
+        if: steps.sign.outputs.version_code != ''
         uses: actions/upload-artifact@v7
         with:
-          name: MidoriBOX-${{ env.VERSION_CODE }}
-          path: app/build/outputs/apk/release/MidoriBOX-${{ env.VERSION_CODE }}-arm64-v8a-release.apk
+          name: Hurge-${{ env.VERSION_CODE }}
+          path: app/build/outputs/apk/release/Hurge-${{ env.VERSION_CODE }}-arm64-v8a-release.apk
           if-no-files-found: error
           archive: false
 
   publish:
     name: Publish ci-latest release
     needs: compile
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.compile.outputs.version_code != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -294,7 +466,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v8
         with:
-          pattern: MidoriBOX-${{ needs.compile.outputs.version_code }}*
+          pattern: Hurge-${{ needs.compile.outputs.version_code }}*
           merge-multiple: true
           path: apk
 
@@ -304,7 +476,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          apk_file="$(find apk -name "MidoriBOX-${VERSION_CODE}-arm64-v8a-release.apk" -print -quit)"
+          apk_file="$(find apk -name "Hurge-${VERSION_CODE}-arm64-v8a-release.apk" -print -quit)"
           if [ -z "$apk_file" ]; then
             echo "::error::Signed APK for VERSION_CODE=${VERSION_CODE} was not found."
             exit 1
@@ -360,7 +532,7 @@ jobs:
             # Upload first, then prune: the release never lacks an installable APK.
             gh_retry gh release upload ci-latest "$apk_file" --clobber
             gh_retry gh release edit ci-latest \
-              --title "MidoriBOX (${VERSION_CODE})" \
+              --title "Hurge (${VERSION_CODE})" \
               --notes "$release_notes" \
               --prerelease=false \
               --latest
@@ -374,7 +546,7 @@ jobs:
           else
             gh_retry gh release create ci-latest "$apk_file" \
               --target "$GITHUB_SHA" \
-              --title "MidoriBOX (${VERSION_CODE})" \
+              --title "Hurge (${VERSION_CODE})" \
               --notes "$release_notes" \
               --latest
           fi

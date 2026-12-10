@@ -10,13 +10,10 @@ import org.gradle.api.tasks.TaskAction
 
 object ProjectConfig {
     const val JVM_VERSION = 26
-    const val PROJECT_NAME = "MidoriBOX"
+    const val PROJECT_NAME = "Hurge"
     const val VERSION_NAME = "1.2.5-dev"
-    const val PACKAGE_NAME = "org.asterisk.zcc.abox"
-    const val ASTERISKD_VERSION = "v2.4.1"
-    const val BPF_MATCHER_VERSION = "v1.0.3"
-    const val ENHANCE_VERSION = "v1.0.10"
-    const val SING_BOX_VERSION = "android-arm64-with-ebpf"
+    const val PACKAGE_NAME = "app.hurge.io"
+    const val HONK_VERSION = "android-arm64-native-api"
     const val BUILD_TOOLS_VERSION = "37.0.0"
     const val TARGET_SDK = 37
     const val TARGET_SDK_MINOR = 2
@@ -45,7 +42,7 @@ abstract class GenerateProjectInfoTask : DefaultTask() {
     abstract val versionCode: Property<Int>
 
     @get:Input
-    abstract val singBoxVersion: Property<String>
+    abstract val honkVersion: Property<String>
 
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -63,7 +60,7 @@ abstract class GenerateProjectInfoTask : DefaultTask() {
                 const val PROJECT_NAME = "${projectName.get()}"
                 const val VERSION_NAME = "${versionName.get()}"
                 const val VERSION_CODE = ${versionCode.get()}
-                const val SING_BOX_VERSION = "${singBoxVersion.get()}"
+                const val HONK_VERSION = "${honkVersion.get()}"
             }
             """.trimIndent(),
         )
