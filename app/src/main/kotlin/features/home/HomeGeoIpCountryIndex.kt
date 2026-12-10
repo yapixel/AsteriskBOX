@@ -210,21 +210,26 @@ internal object HomeFlowCityGeoCache {
         val nowElapsed = SystemClock.elapsedRealtime()
         val ipToPrefix = HashMap<String, String>(prefixToSampleIp.size * 2)
         val ips = ArrayList<String>(prefixToSampleIp.size)
+        val hosts = ArrayList<String>(prefixToSampleIp.size)
         for ((prefix, ip) in prefixToSampleIp) {
             if (!shouldQuery(prefix)) continue
             ipToPrefix[ip] = prefix
-            ips += ip
+            if (parsePublicIpv4OrNull(ip) != null) ips += ip else hosts += ip
         }
-        if (ips.isEmpty()) return false
+        if (ipToPrefix.isEmpty()) return false
 
         val geoJsQuery = URLEncoder.encode(ips.joinToString(","), "UTF-8")
         return withContext(Dispatchers.IO) {
             load(context)
-            val geoJsArray = requestJsonArray(
-                url = "https://get.geojs.io/v1/ip/geo.json?ip=$geoJsQuery",
-                postBody = null,
-                proxy = proxy,
-            )
+            val geoJsArray = if (ips.isNotEmpty()) {
+                requestJsonArray(
+                    url = "https://get.geojs.io/v1/ip/geo.json?ip=$geoJsQuery",
+                    postBody = null,
+                    proxy = proxy,
+                )
+            } else {
+                null
+            }
             val geoJsEntries = HashMap<String, HomeCityGeoEntry>(ips.size * 2)
             val geoJsCityIps = HashSet<String>(ips.size * 2)
             if (geoJsArray != null) {
@@ -253,7 +258,7 @@ internal object HomeFlowCityGeoCache {
 
             val ipApiIps = if (geoJsArray == null) ips else ips.filter { it !in geoJsCityIps }
             val ipApiEntries = HashMap<String, HomeCityGeoEntry>(ipApiIps.size * 2)
-            if (ipApiIps.isNotEmpty() && proxy != null) {
+            if (ipApiIps.isNotEmpty()) {
                 val payload = buildJsonArray {
                     for (ip in ipApiIps) add(JsonPrimitive(ip))
                 }.toString()
@@ -265,28 +270,25 @@ internal object HomeFlowCityGeoCache {
                 if (ipApiArray != null) {
                     for (element in ipApiArray) {
                         val obj = element as? JsonObject ?: continue
-                        if (obj["status"]?.jsonPrimitive?.contentOrNull != "success") continue
                         val ip = obj["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                         if (ip !in ipToPrefix) continue
-                        val iso = obj["countryCode"]?.jsonPrimitive?.contentOrNull
-                            ?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 } ?: continue
-                        val lat = obj["lat"]?.jsonPrimitive?.doubleOrNull?.toFloat()?.takeIf { it in -90f..90f }
-                        val lon = obj["lon"]?.jsonPrimitive?.doubleOrNull?.toFloat()?.takeIf { it in -180f..180f }
-                        val city = obj["city"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                        ipApiEntries[ip] = HomeCityGeoEntry(
-                            countryCode = iso,
-                            city = city,
-                            latitude = lat,
-                            longitude = lon,
-                            fetchedAtMillis = nowMillis,
-                        )
+                        ipApiEntry(obj, nowMillis)?.let { ipApiEntries[ip] = it }
                     }
                 }
+            }
+            for (host in hosts) {
+                val obj = requestJsonArray(
+                    url = "http://ip-api.com/json/${URLEncoder.encode(host, "UTF-8")}" +
+                        "?fields=status,countryCode,city,lat,lon",
+                    postBody = null,
+                    proxy = proxy,
+                )?.firstOrNull() as? JsonObject ?: continue
+                ipApiEntry(obj, nowMillis)?.let { ipApiEntries[host] = it }
             }
 
             var updated = false
             synchronized(lock) {
-                for (ip in ips) {
+                for (ip in ipToPrefix.keys) {
                     val prefix = ipToPrefix[ip] ?: continue
                     val entry = ipApiEntries[ip]?.takeIf { it.city != null } ?: geoJsEntries[ip] ?: ipApiEntries[ip]
                     if (entry != null) {
@@ -301,6 +303,19 @@ internal object HomeFlowCityGeoCache {
             if (updated) save(context)
             updated
         }
+    }
+
+    private fun ipApiEntry(obj: JsonObject, fetchedAtMillis: Long): HomeCityGeoEntry? {
+        if (obj["status"]?.jsonPrimitive?.contentOrNull != "success") return null
+        val iso = obj["countryCode"]?.jsonPrimitive?.contentOrNull
+            ?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 } ?: return null
+        return HomeCityGeoEntry(
+            countryCode = iso,
+            city = obj["city"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+            latitude = obj["lat"]?.jsonPrimitive?.doubleOrNull?.toFloat()?.takeIf { it in -90f..90f },
+            longitude = obj["lon"]?.jsonPrimitive?.doubleOrNull?.toFloat()?.takeIf { it in -180f..180f },
+            fetchedAtMillis = fetchedAtMillis,
+        )
     }
 
     private fun save(context: Context) {
@@ -381,6 +396,16 @@ internal fun publicIpv4Prefix24OrNull(rawHost: String): String? {
     val b1 = (ip ushr 16) and 0xFF
     val b2 = (ip ushr 8) and 0xFF
     return "$b0.$b1.$b2"
+}
+
+/**
+ * Host name of a destination without a usable public IPv4, e.g. a domain-only or FakeIP flow.
+ */
+internal fun flowGeoHostKeyOrNull(destinationIp: String, destinationAddress: String): String? {
+    val host = extractHostPart(destinationAddress).ifEmpty { destinationIp }.lowercase(Locale.ROOT)
+    if (host.length !in 4..253 || '.' !in host || host.none { it in 'a'..'z' }) return null
+    if (host.any { it !in 'a'..'z' && it !in '0'..'9' && it != '.' && it != '-' }) return null
+    return host
 }
 
 internal fun extractHostPart(endpoint: String): String {

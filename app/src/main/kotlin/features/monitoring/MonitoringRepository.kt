@@ -18,6 +18,7 @@ import engine.network.DnsEventUpdate
 import features.home.HomeFlowCityGeoCache
 import features.home.HomeGeoIpCountryIndex
 import features.home.HomeProxyCountryFlow
+import features.home.flowGeoHostKeyOrNull
 import features.home.publicIpv4Prefix24OrNull
 import features.logs.AndroidAppLogger
 import features.monitoring.dns.DnsMonitorCollector
@@ -875,15 +876,16 @@ internal class MonitoringRepository(
             if (connection.resolvedConnectionRoute() != ConnectionRouteKind.Proxy) continue
             val rawIp = connection.destinationIp
             val prefix24 = if (rawIp.isNotEmpty()) publicIpv4Prefix24OrNull(rawIp) else null
-            val cachedCity = prefix24?.let { HomeFlowCityGeoCache.peek(it) }
+            val geoKey = prefix24 ?: flowGeoHostKeyOrNull(rawIp, connection.destinationAddress)
+            val cachedCity = geoKey?.let { HomeFlowCityGeoCache.peek(it) }
+            if (geoKey != null && cachedCity == null && pendingCityPrefixes.size < MaxHomeProxyCountryFlows) {
+                if (HomeFlowCityGeoCache.shouldQuery(geoKey)) {
+                    pendingCityPrefixes.putIfAbsent(geoKey, if (prefix24 != null) rawIp else geoKey)
+                }
+            }
             val iso = cachedCity?.countryCode
                 ?: geoTable.lookupConnectionDestination(rawIp, connection.destinationAddress)
                 ?: continue
-            if (prefix24 != null && cachedCity == null && pendingCityPrefixes.size < MaxHomeProxyCountryFlows) {
-                if (HomeFlowCityGeoCache.shouldQuery(prefix24)) {
-                    pendingCityPrefixes.putIfAbsent(prefix24, rawIp)
-                }
-            }
             val cityName = cachedCity?.city
             val lat = cachedCity?.latitude
             val lon = cachedCity?.longitude
