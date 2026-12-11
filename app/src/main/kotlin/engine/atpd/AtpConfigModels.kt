@@ -35,9 +35,12 @@ data class AtpConfigSettings(
     val vpnBypassRoutes: List<String> = emptyList(),
     val tcpCongestion: String = TcpCongestionMode.AUTO.configValue,
     val ipcAllowedUid: Int? = null,
+    val ipcTcpPort: Int = 0,
+    val ipcSecret: String = "",
 ) {
     override fun toString(): String {
         val redactedSecret = if (apiSecret.isEmpty()) "<empty>" else "<redacted>"
+        val redactedIpcSecret = if (ipcSecret.isEmpty()) "<empty>" else "<redacted>"
         return "AtpConfigSettings(" +
             "coreType=$coreType, " +
             "coreUserGroup=$coreUserGroup, " +
@@ -52,7 +55,9 @@ data class AtpConfigSettings(
             "vpnFallbackMode=$vpnFallbackMode, " +
             "vpnBypassRoutes=$vpnBypassRoutes, " +
             "tcpCongestion=$tcpCongestion, " +
-            "ipcAllowedUid=$ipcAllowedUid" +
+            "ipcAllowedUid=$ipcAllowedUid, " +
+            "ipcTcpPort=$ipcTcpPort, " +
+            "ipcSecret=$redactedIpcSecret" +
             ")"
     }
 }

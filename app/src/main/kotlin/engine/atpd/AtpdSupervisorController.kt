@@ -12,6 +12,18 @@ class AtpdSupervisorController(
     private val rootShell: RootShellGateway = AndroidRootShellGateway(),
     private val publisher: AtpdPublisher = AtpdPublisher(rootShell),
 ) {
+    @Volatile
+    private var ipcEndpoint: Pair<Int, String>? = null
+
+    fun configureIpc(port: Int, secret: String) {
+        val trimmed = secret.trim()
+        ipcEndpoint = if (port in 1..65535 && trimmed.isNotEmpty()) {
+            port to trimmed
+        } else {
+            null
+        }
+    }
+
     suspend fun checkRootAccess(): Boolean = publisher.checkRootAccess()
 
     suspend fun checkConfig(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> =
@@ -27,6 +39,9 @@ class AtpdSupervisorController(
         )
 
     suspend fun stop(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> = runCatching {
+        if (configPath == AtpdRuntimePaths.ATP_CONF && stopViaDirectIpc()) {
+            return@runCatching
+        }
         val result = rootShell.exec(
             command = buildSingleCommand("stop", configPath),
             options = ShellExecOptions(logFailure = false),
@@ -40,8 +55,8 @@ class AtpdSupervisorController(
 
     suspend fun reload(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> {
         if (configPath == AtpdRuntimePaths.ATP_CONF) {
-            val udsResult = sendUdsCommand(AtpdRuntimePaths.ATPD_SOCKET, "reload\n")
-            if (udsResult.isSuccess) {
+            val ipcResult = sendDirectIpcCommand("reload")
+            if (ipcResult.isSuccess) {
                 return Result.success(Unit)
             }
         }
@@ -59,9 +74,9 @@ class AtpdSupervisorController(
 
     suspend fun queryStatus(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<AtpdRuntimeStatus> {
         if (configPath == AtpdRuntimePaths.ATP_CONF) {
-            val udsResult = queryStatusViaUds(AtpdRuntimePaths.ATPD_SOCKET)
-            if (udsResult.isSuccess) {
-                return udsResult
+            val ipcResult = queryStatusViaDirectIpc()
+            if (ipcResult.isSuccess) {
+                return ipcResult
             }
         }
         val command = buildString {
@@ -110,6 +125,80 @@ class AtpdSupervisorController(
 
     suspend fun removeBootScript(): Result<Unit> = publisher.removeBootScript()
 
+    suspend fun readRecentLogTail(maxLines: Int = 8): String? {
+        val safeLines = maxLines.coerceIn(1, 32)
+        val command = "tail -n $safeLines ${AtpdRuntimePaths.ATP_LOG.shellQuote()} 2>/dev/null || true"
+        val result = runCatching {
+            rootShell.exec(
+                command = command,
+                options = ShellExecOptions(logFailure = false),
+            )
+        }.getOrNull() ?: return null
+        val text = AtpdSecretRedactor.redact(result.stdout).trim()
+        return text.takeIf(String::isNotEmpty)
+    }
+
+    private suspend fun stopViaDirectIpc(): Boolean {
+        if (sendDirectIpcCommand("stop").isFailure) {
+            return false
+        }
+        val deadline = System.nanoTime() + IPC_STOP_WAIT_NANOS
+        while (System.nanoTime() < deadline) {
+            kotlinx.coroutines.delay(IPC_STOP_POLL_MILLIS)
+            if (sendDirectIpcCommand("ping").isFailure) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private suspend fun sendDirectIpcCommand(command: String): Result<String> {
+        val endpoint = ipcEndpoint
+        if (endpoint != null) {
+            val tcpResult = sendTcpIpcCommand(endpoint.first, endpoint.second, command)
+            if (tcpResult.isSuccess) {
+                return tcpResult
+            }
+        }
+        return sendUdsCommand(AtpdRuntimePaths.ATPD_SOCKET, "$command\n")
+    }
+
+    private suspend fun sendTcpIpcCommand(
+        port: Int,
+        secret: String,
+        command: String,
+    ): Result<String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            java.net.Socket().use { socket ->
+                socket.connect(
+                    java.net.InetSocketAddress("127.0.0.1", port),
+                    IPC_TCP_CONNECT_TIMEOUT_MILLIS,
+                )
+                socket.soTimeout = UDS_TIMEOUT_MILLIS
+                socket.tcpNoDelay = true
+                val wire = "auth $secret $command\n"
+                socket.getOutputStream().write(wire.toByteArray(Charsets.UTF_8))
+                socket.getOutputStream().flush()
+                val input = socket.getInputStream()
+                val buffer = ByteArray(4096)
+                val out = java.io.ByteArrayOutputStream()
+                var total = 0
+                while (total < UDS_MAX_RESPONSE_BYTES) {
+                    val read = input.read(buffer, 0, minOf(buffer.size, UDS_MAX_RESPONSE_BYTES - total))
+                    if (read <= 0) break
+                    out.write(buffer, 0, read)
+                    total += read
+                }
+                val payload = out.toString(Charsets.UTF_8.name())
+                check(payload.isNotBlank()) { "Empty atpd TCP IPC response" }
+                check(!payload.startsWith("ERROR:")) {
+                    AtpdSecretRedactor.redact(payload.trim())
+                }
+                payload
+            }
+        }
+    }
+
     private suspend fun sendUdsCommand(socketPath: String, command: String): Result<String> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
@@ -136,19 +225,25 @@ class AtpdSupervisorController(
                     }
                     val payload = out.toString(Charsets.UTF_8.name())
                     check(payload.isNotBlank()) { "Empty atpd UDS response" }
+                    check(!payload.startsWith("ERROR:")) {
+                        AtpdSecretRedactor.redact(payload.trim())
+                    }
                     payload
                 }
             }
         }
 
-    private suspend fun queryStatusViaUds(socketPath: String): Result<AtpdRuntimeStatus> =
-        sendUdsCommand(socketPath, "status-json\n").mapCatching { payload ->
+    private suspend fun queryStatusViaDirectIpc(): Result<AtpdRuntimeStatus> =
+        sendDirectIpcCommand("status-json").mapCatching { payload ->
             AtpdStatusParser.parseJson(payload).getOrThrow()
         }
 
     companion object {
+        private const val IPC_TCP_CONNECT_TIMEOUT_MILLIS = 300
         private const val UDS_TIMEOUT_MILLIS = 1_000
         private const val UDS_MAX_RESPONSE_BYTES = 64 * 1024
+        private const val IPC_STOP_POLL_MILLIS = 100L
+        private const val IPC_STOP_WAIT_NANOS = 2_500_000_000L
     }
 
     private suspend fun execAtpdCommand(action: String, command: String): Result<Unit> = runCatching {

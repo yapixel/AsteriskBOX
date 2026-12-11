@@ -265,19 +265,31 @@ internal fun AppState.honkModeName(): String = when (hurgeMode) {
     else -> "Rule"
 }
 
+internal fun deriveAtpdIpcPort(apiPort: Int): Int {
+    val safePort = apiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
+    return if (safePort + 10_000 <= 65_535) safePort + 10_000 else safePort - 10_000
+}
+
 internal fun AppState.toAtpConfigSettings(
     resolvedApiSecret: String = honkNativeApiSecret,
-): AtpConfigSettings = AtpConfigSettings(
-    coreType = "honk",
-    apiPort = honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort,
-    apiSecret = resolvedApiSecret,
-    vpnAutoMode = atpdVpnAutoMode,
-    vpnTargetMode = atpdVpnTargetMode.trim().ifEmpty { DefaultAtpdVpnTargetMode },
-    vpnFallbackMode = atpdVpnFallbackMode.trim().ifEmpty { DefaultAtpdVpnFallbackMode },
-    vpnBypassRoutes = atpdVpnBypassRoutes.map(String::trim).filter(String::isNotEmpty),
-    tcpCongestion = normalizeAtpdTcpCongestion(atpdTcpCongestion),
-    ipcAllowedUid = runCatching { android.os.Process.myUid() }.getOrNull()?.takeIf { it > 0 },
-)
+    resolvedIpcSecret: String = honkNativeApiSecret,
+): AtpConfigSettings {
+    val resolvedApiPort = honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
+    val trimmedIpcSecret = resolvedIpcSecret.trim()
+    return AtpConfigSettings(
+        coreType = "honk",
+        apiPort = resolvedApiPort,
+        apiSecret = resolvedApiSecret,
+        vpnAutoMode = atpdVpnAutoMode,
+        vpnTargetMode = atpdVpnTargetMode.trim().ifEmpty { DefaultAtpdVpnTargetMode },
+        vpnFallbackMode = atpdVpnFallbackMode.trim().ifEmpty { DefaultAtpdVpnFallbackMode },
+        vpnBypassRoutes = atpdVpnBypassRoutes.map(String::trim).filter(String::isNotEmpty),
+        tcpCongestion = normalizeAtpdTcpCongestion(atpdTcpCongestion),
+        ipcAllowedUid = runCatching { android.os.Process.myUid() }.getOrNull()?.takeIf { it > 0 },
+        ipcTcpPort = if (trimmedIpcSecret.isNotEmpty()) deriveAtpdIpcPort(resolvedApiPort) else 0,
+        ipcSecret = trimmedIpcSecret,
+    )
+}
 
 internal fun AppState.toHonkCompileOptions(): HonkCompileOptions =
     HonkCompileOptions(

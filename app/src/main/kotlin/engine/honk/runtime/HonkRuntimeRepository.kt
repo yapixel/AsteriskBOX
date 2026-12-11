@@ -88,17 +88,21 @@ class HonkRuntimeRepository(
     suspend fun refreshStatus(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<AtpdRuntimeStatus> {
         val result = supervisor.queryStatus(configPath)
         result.onSuccess { runtimeStatus ->
-            _status.value = runtimeStatus
-            _vpnBypassActive.value = runtimeStatus.vpnActive
-            if (!runtimeStatus.coreRunning) {
-                clearLiveTelemetry()
-            } else if (runtimeStatus.apiReady && activeClient.get() != null) {
-                refreshRuntime()
-                refreshMode()
-                refreshGroups()
-            }
+            applyStatus(runtimeStatus)
         }
         return result
+    }
+
+    suspend fun applyStatus(runtimeStatus: AtpdRuntimeStatus) {
+        _status.value = runtimeStatus
+        _vpnBypassActive.value = runtimeStatus.vpnActive
+        if (!runtimeStatus.coreRunning) {
+            clearLiveTelemetry()
+        } else if (runtimeStatus.apiReady && activeClient.get() != null) {
+            refreshRuntime()
+            refreshMode()
+            refreshGroups()
+        }
     }
 
     suspend fun refreshRuntime(): Result<HonkRuntimeResponse> {

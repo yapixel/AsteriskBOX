@@ -40,6 +40,8 @@ class AtpConfigCompilerTest {
                 vpnAutoMode = false,
                 vpnBypassRoutes = listOf("10.0.0.0/8", "fd00::/8"),
                 tcpCongestion = TcpCongestionMode.BBR3.configValue,
+                ipcTcpPort = 19080,
+                ipcSecret = "ipc-token-5678",
             ),
         )
 
@@ -47,6 +49,8 @@ class AtpConfigCompilerTest {
         assertTrue(output.contains("VPN_AUTO_MODE=0"))
         assertTrue(output.contains("VPN_BYPASS_ROUTES=\"10.0.0.0/8,fd00::/8\""))
         assertTrue(output.contains("TCP_CONGESTION=\"bbr3\""))
+        assertTrue(output.contains("IPC_TCP_PORT=19080"))
+        assertTrue(output.contains("IPC_SECRET=\"ipc-token-5678\""))
     }
 
     @Test

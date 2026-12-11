@@ -48,4 +48,8 @@ data class AtpdRuntimeStatus(
     val connections: Int = 0,
     @SerialName("memory_bytes")
     val memoryBytes: Long = 0L,
+    @SerialName("atpd_version")
+    val atpdVersion: String? = null,
+    @SerialName("last_error")
+    val lastError: String? = null,
 )

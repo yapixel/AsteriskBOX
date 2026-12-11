@@ -101,7 +101,7 @@ internal suspend fun observeProxyStatusWatch(
                     val observed = status.atpdStatus
                     val previous = honkRuntime.status.value
                     if (observed != null && observed.hasMeaningfulChangeFrom(previous)) {
-                        runCatching { honkRuntime.refreshStatus() }
+                        runCatching { honkRuntime.applyStatus(observed) }
                             .onFailure { error ->
                                 if (error is CancellationException) throw error
                             }

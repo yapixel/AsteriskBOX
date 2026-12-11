@@ -7,6 +7,7 @@ import android.content.Context
 import app.AppState
 import app.DefaultAtpdVpnTargetMode
 import app.DefaultHonkNativeApiPort
+import app.deriveAtpdIpcPort
 import app.toAtpConfigSettings
 import app.toHonkCompileOptions
 import app.honkModeName
@@ -209,6 +210,7 @@ internal class AndroidProxyEngine(
         configureRuntimeApi(
             resolvedState.honkNativeApiPort,
             resolvedState.effectiveRuntimeApiSecret(),
+            resolvedState.honkNativeApiSecret,
         )
 
         appliedRuntime = null
@@ -237,10 +239,12 @@ internal class AndroidProxyEngine(
             throw error
         }
         appliedRuntime = resolvedState.toAppliedRuntime(compiled)
-        reconcileDesiredMode(resolvedState)
-        val finalStatus = honkRuntime.refreshStatus().getOrNull()
-            ?: supervisor.queryStatus().getOrNull()
-        buildStatus(finalStatus, resolvedState.copy(proxyRunning = true))
+        val liveStatus = supervisor.queryStatus().getOrNull()
+        reconcileDesiredMode(resolvedState, liveStatus)
+        if (liveStatus != null) {
+            honkRuntime.applyStatus(liveStatus)
+        }
+        buildStatus(liveStatus, resolvedState.copy(proxyRunning = true))
     }
 
     private suspend fun applyConfigurationIfRunningUnlocked(
@@ -331,10 +335,12 @@ internal class AndroidProxyEngine(
             }
         }
 
-        reconcileDesiredMode(resolvedState)
-        val finalStatus = honkRuntime.refreshStatus().getOrNull()
-            ?: supervisor.queryStatus().getOrNull()
-        buildStatus(finalStatus, resolvedState.copy(proxyRunning = true))
+        val liveStatus = supervisor.queryStatus().getOrNull()
+        reconcileDesiredMode(resolvedState, liveStatus)
+        if (liveStatus != null) {
+            honkRuntime.applyStatus(liveStatus)
+        }
+        buildStatus(liveStatus, resolvedState.copy(proxyRunning = true))
     }
 
     private suspend fun stopUnlocked(): ProxyEngineStatus = withContext(Dispatchers.Default) {
@@ -346,13 +352,23 @@ internal class AndroidProxyEngine(
         appliedRuntime = null
         LocalProxyRuntime.clear()
         honkRuntime.clearLiveTelemetry()
-        val finalStatus = honkRuntime.refreshStatus().getOrNull()
-            ?: supervisor.queryStatus().getOrNull()
+        val finalStatus = supervisor.queryStatus().getOrNull()
+        if (finalStatus != null) {
+            honkRuntime.applyStatus(finalStatus)
+        }
         buildStatus(finalStatus, appState = null)
     }
 
     private suspend fun statusUnlocked(appState: AppState?): ProxyEngineStatus =
         withContext(Dispatchers.Default) {
+            if (appState != null) {
+                val ipcSecret = appState.honkNativeApiSecret.trim()
+                    .takeIf { it.isNotEmpty() }
+                    ?: runCatching { defaultApiSecretProvider() }.getOrDefault("")
+                if (ipcSecret.isNotEmpty()) {
+                    supervisor.configureIpc(deriveAtpdIpcPort(appState.honkNativeApiPort), ipcSecret)
+                }
+            }
             val statusResult = supervisor.queryStatus()
             val runtimeStatus = statusResult.getOrNull()
             if (runtimeStatus == null) {
@@ -384,7 +400,9 @@ internal class AndroidProxyEngine(
                         }
                     }
                 if (secret != null) {
-                    configureRuntimeApi(port, secret)
+                    val ipcSecret = appState?.honkNativeApiSecret?.trim()?.takeIf(String::isNotEmpty)
+                        ?: runCatching { defaultApiSecretProvider() }.getOrDefault("")
+                    configureRuntimeApi(port, secret, ipcSecret)
                 }
             }
             buildStatus(runtimeStatus, appState)
@@ -403,7 +421,10 @@ internal class AndroidProxyEngine(
 
     private fun compileConfigs(state: AppState): CompiledHurgeConfigs {
         val atpConf = AtpConfigCompiler.compile(
-            state.toAtpConfigSettings(state.effectiveRuntimeApiSecret()),
+            state.toAtpConfigSettings(
+                resolvedApiSecret = state.effectiveRuntimeApiSecret(),
+                resolvedIpcSecret = state.honkNativeApiSecret,
+            ),
         )
         val enableGoogleVpnMode = state.atpdVpnAutoMode ||
             state.atpdVpnTargetMode.equals(DefaultAtpdVpnTargetMode, ignoreCase = true)
@@ -431,11 +452,14 @@ internal class AndroidProxyEngine(
         )
     }
 
-    private fun configureRuntimeApi(port: Int, secret: String) {
+    private fun configureRuntimeApi(port: Int, secret: String, ipcSecret: String = secret) {
         val key = port to secret
         if (configuredApiKey != key || honkRuntime.currentClient() == null) {
             honkRuntime.configureApi(port = port, secret = secret)
             configuredApiKey = key
+        }
+        if (ipcSecret.isNotBlank()) {
+            supervisor.configureIpc(deriveAtpdIpcPort(port), ipcSecret)
         }
     }
 
@@ -453,11 +477,14 @@ internal class AndroidProxyEngine(
                         return
                     }
                     if (!status.coreRunning) {
-                        val reason = if (!status.daemonRunning) {
+                        val baseReason = if (!status.daemonRunning) {
                             "atpd and honk exited unexpectedly during startup"
                         } else {
                             "honk core failed to stay running on 127.0.0.1:$port"
                         }
+                        val detail = status.lastError?.takeIf(String::isNotBlank)
+                            ?: if (!status.daemonRunning) supervisor.readRecentLogTail() else null
+                        val reason = if (detail != null) "$baseReason: $detail" else baseReason
                         throw IllegalStateException(reason)
                     }
                 }
@@ -467,8 +494,7 @@ internal class AndroidProxyEngine(
         throw IllegalStateException("Timed out waiting for honk Native API on 127.0.0.1:$port")
     }
 
-    private suspend fun reconcileDesiredMode(state: AppState) {
-        val status = supervisor.queryStatus().getOrNull()
+    private suspend fun reconcileDesiredMode(state: AppState, status: AtpdRuntimeStatus?) {
         if (status?.vpnActive == true) {
             return
         }

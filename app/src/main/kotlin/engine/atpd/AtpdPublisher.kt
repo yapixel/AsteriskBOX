@@ -298,9 +298,10 @@ class AtpdPublisher(
 
 internal object AtpdSecretRedactor {
     private val secretPatterns = listOf(
-        Regex("(?i)(API_SECRET|CLASH_SECRET)\\s*=\\s*\"?[^\"\\r\\n]*\"?"),
+        Regex("(?i)(API_SECRET|CLASH_SECRET|IPC_SECRET)\\s*=\\s*\"?[^\"\\r\\n]*\"?"),
         Regex("(?i)(secret\\s*:\\s*)['\"]?[^'\"\\r\\n,}]+['\"]?"),
         Regex("(?i)(Bearer\\s+)\\S+"),
+        Regex("(?i)(auth\\s+)\\S+"),
     )
 
     fun redact(text: String): String {
