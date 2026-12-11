@@ -41,7 +41,7 @@ class AtpConfigCompilerTest {
                 vpnBypassRoutes = listOf("10.0.0.0/8", "fd00::/8"),
                 tcpCongestion = TcpCongestionMode.BBR3.configValue,
                 ipcTcpPort = 19080,
-                ipcSecret = "ipc-token-5678",
+                ipcSecret = "ipc-token-0123456789",
             ),
         )
 
@@ -50,7 +50,20 @@ class AtpConfigCompilerTest {
         assertTrue(output.contains("VPN_BYPASS_ROUTES=\"10.0.0.0/8,fd00::/8\""))
         assertTrue(output.contains("TCP_CONGESTION=\"bbr3\""))
         assertTrue(output.contains("IPC_TCP_PORT=19080"))
-        assertTrue(output.contains("IPC_SECRET=\"ipc-token-5678\""))
+        assertTrue(output.contains("IPC_SECRET=\"ipc-token-0123456789\""))
+    }
+
+    @Test
+    fun compileOmitsTcpIpcWhenSecretShorterThanMinimum() {
+        val output = AtpConfigCompiler.compile(
+            AtpConfigSettings(
+                ipcTcpPort = 19080,
+                ipcSecret = "short-secret",
+            ),
+        )
+
+        assertFalse(output.contains("IPC_TCP_PORT="))
+        assertFalse(output.contains("IPC_SECRET="))
     }
 
     @Test

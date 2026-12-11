@@ -12,6 +12,8 @@ object AtpConfigCompiler {
     private val ipv4CidrRegex = Regex("^(\\d{1,3}\\.){3}\\d{1,3}/(\\d{1,2})$")
     private val ipv6CidrRegex = Regex("^[0-9A-Fa-f:]+/(\\d{1,3})$")
 
+    const val MIN_IPC_SECRET_LENGTH = 16
+
     private const val SHELL_METACHARS = "`\$\"';\\|&<>(){}"
     private const val MAX_BYPASS_ROUTES = 16
     // Reserve 20 bytes for VPN_BYPASS_ROUTES="..." so the full line never exceeds 1023 bytes.
@@ -65,7 +67,7 @@ object AtpConfigCompiler {
             if (ipcAllowedUid != null) {
                 appendLine("IPC_ALLOWED_UID=$ipcAllowedUid")
             }
-            if (ipcTcpPort > 0 && ipcSecret.isNotEmpty()) {
+            if (ipcTcpPort > 0 && ipcSecret.length >= MIN_IPC_SECRET_LENGTH) {
                 appendLine("IPC_TCP_PORT=$ipcTcpPort")
                 appendLine("IPC_SECRET=\"$ipcSecret\"")
             }

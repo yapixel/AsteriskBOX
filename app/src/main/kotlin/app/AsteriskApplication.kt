@@ -14,6 +14,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import data.AndroidAppStateStore
 import data.AppSettingsPreferences
+import engine.atpd.AtpConfigCompiler
 import engine.atpd.AtpdPublisher
 import engine.atpd.AtpdSupervisorController
 import engine.honk.config.validateHurgeConfiguration
@@ -391,7 +392,9 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                 ?: runCatching {
                     data.AppSettingsPreferences(applicationContext).getOrCreateHonkNativeApiSecret()
                 }.getOrDefault("")
-            if (initialState.honkNativeApiPort in 1..65535 && ipcSecret.isNotEmpty()) {
+            if (initialState.honkNativeApiPort in 1..65535 &&
+                ipcSecret.length >= AtpConfigCompiler.MIN_IPC_SECRET_LENGTH
+            ) {
                 atpdSupervisor.configureIpc(
                     port = deriveAtpdIpcPort(initialState.honkNativeApiPort),
                     secret = ipcSecret,

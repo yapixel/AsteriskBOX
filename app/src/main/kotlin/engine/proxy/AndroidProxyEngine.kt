@@ -365,7 +365,7 @@ internal class AndroidProxyEngine(
                 val ipcSecret = appState.honkNativeApiSecret.trim()
                     .takeIf { it.isNotEmpty() }
                     ?: runCatching { defaultApiSecretProvider() }.getOrDefault("")
-                if (ipcSecret.isNotEmpty()) {
+                if (ipcSecret.length >= AtpConfigCompiler.MIN_IPC_SECRET_LENGTH) {
                     supervisor.configureIpc(deriveAtpdIpcPort(appState.honkNativeApiPort), ipcSecret)
                 }
             }
@@ -459,7 +459,7 @@ internal class AndroidProxyEngine(
             honkRuntime.configureApi(port = port, secret = secret)
             configuredApiKey = key
         }
-        if (ipcSecret.isNotBlank()) {
+        if (ipcSecret.length >= AtpConfigCompiler.MIN_IPC_SECRET_LENGTH) {
             supervisor.configureIpc(deriveAtpdIpcPort(port), ipcSecret)
         }
     }
