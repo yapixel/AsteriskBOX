@@ -190,6 +190,9 @@ internal class AndroidProxyEngine(
         val resolvedState = resolveRuntimeState(request.appState)
         val compiled = compileConfigs(resolvedState)
         val existing = supervisor.queryStatus().getOrNull()
+        if (existing == null) {
+            supervisor.stopLegacyIfPresent()
+        }
         val reusingSamePort = existing?.coreRunning == true &&
             existing.apiPort == resolvedState.honkNativeApiPort
         if (!reusingSamePort) {
@@ -325,12 +328,9 @@ internal class AndroidProxyEngine(
             }
             appliedRuntime = desiredRuntime
         } else {
-            val reloaded = honkRuntime.currentClient()?.reloadConfig()?.isSuccess == true
+            val reloaded = honkRuntime.reloadConfigAndAwait().isSuccess
             if (!reloaded) {
-                val fallback = supervisor.reload()
-                if (fallback.isFailure) {
-                    supervisor.restart().getOrThrow()
-                }
+                supervisor.restart().getOrThrow()
                 awaitNativeApiReady(resolvedState.honkNativeApiPort)
             }
         }
@@ -396,7 +396,8 @@ internal class AndroidProxyEngine(
                         if (it.honkNativeApiRemoteAccess) {
                             ""
                         } else {
-                            it.honkNativeApiSecret.takeIf(String::isNotBlank)
+                            it.honkNativeApiSecret.trim().takeIf(String::isNotEmpty)
+                                ?: runCatching { defaultApiSecretProvider() }.getOrNull()
                         }
                     }
                 if (secret != null) {

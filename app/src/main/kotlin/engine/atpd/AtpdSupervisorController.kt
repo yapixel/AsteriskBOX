@@ -42,8 +42,32 @@ class AtpdSupervisorController(
         if (configPath == AtpdRuntimePaths.ATP_CONF && stopViaDirectIpc()) {
             return@runCatching
         }
+        val legacyBin = "${AtpdRuntimePaths.ROOT_DIR}/atpd"
+        val legacyConf = "${AtpdRuntimePaths.ROOT_DIR}/atp.conf"
+        val command = if (configPath == AtpdRuntimePaths.ATP_CONF) {
+            buildString {
+                appendLine("(")
+                appendLine("set -eu")
+                appendLine("if [ -x ${AtpdRuntimePaths.ATPD_BIN.shellQuote()} ]; then")
+                appendLine(
+                    "  ${AtpdRuntimePaths.ATPD_BIN.shellQuote()} stop " +
+                        "--config ${configPath.shellQuote()}",
+                )
+                appendLine("elif [ -x ${legacyBin.shellQuote()} ]; then")
+                appendLine(
+                    "  ${legacyBin.shellQuote()} stop " +
+                        "--config ${legacyConf.shellQuote()}",
+                )
+                appendLine("else")
+                appendLine("  exit 2")
+                appendLine("fi")
+                appendLine(")")
+            }.trimEnd()
+        } else {
+            buildSingleCommand("stop", configPath)
+        }
         val result = rootShell.exec(
-            command = buildSingleCommand("stop", configPath),
+            command = command,
             options = ShellExecOptions(logFailure = false),
         )
         // Exit code 2 means no PID file (daemon is already stopped).
@@ -51,6 +75,30 @@ class AtpdSupervisorController(
             val detail = AtpdSecretRedactor.redact(result.stderr.ifBlank { result.stdout }).trim()
             "atpd stop failed (exit=${result.errno})" + if (detail.isNotEmpty()) ": $detail" else ""
         }
+    }
+
+    suspend fun stopLegacyIfPresent(): Result<Unit> = runCatching {
+        val legacyBin = "${AtpdRuntimePaths.ROOT_DIR}/atpd"
+        val legacyConf = "${AtpdRuntimePaths.ROOT_DIR}/atp.conf"
+        val command = buildString {
+            appendLine("(")
+            appendLine("set -eu")
+            appendLine(
+                "if [ ! -x ${AtpdRuntimePaths.ATPD_BIN.shellQuote()} ] && " +
+                    "[ -x ${legacyBin.shellQuote()} ]; then",
+            )
+            appendLine(
+                "  ${legacyBin.shellQuote()} stop " +
+                    "--config ${legacyConf.shellQuote()} || true",
+            )
+            appendLine("fi")
+            appendLine(")")
+        }.trimEnd()
+        rootShell.exec(
+            command = command,
+            options = ShellExecOptions(logFailure = false),
+        )
+        Unit
     }
 
     suspend fun reload(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> {

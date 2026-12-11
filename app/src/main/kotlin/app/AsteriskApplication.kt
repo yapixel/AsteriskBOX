@@ -386,16 +386,21 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
         }
         appScope.launch {
             val initialState = stateStore.state.value
+            val ipcSecret = initialState.honkNativeApiSecret.trim()
+                .takeIf(String::isNotEmpty)
+                ?: runCatching { settingsPreferences.getOrCreateHonkNativeApiSecret() }.getOrDefault("")
+            if (initialState.honkNativeApiPort in 1..65535 && ipcSecret.isNotEmpty()) {
+                atpdSupervisor.configureIpc(
+                    port = deriveAtpdIpcPort(initialState.honkNativeApiPort),
+                    secret = ipcSecret,
+                )
+            }
             if (initialState.honkNativeApiPort in 1..65535 &&
-                (initialState.honkNativeApiRemoteAccess || initialState.honkNativeApiSecret.isNotBlank())
+                (initialState.honkNativeApiRemoteAccess || ipcSecret.isNotEmpty())
             ) {
                 honkRuntime.configureApi(
                     port = initialState.honkNativeApiPort,
-                    secret = if (initialState.honkNativeApiRemoteAccess) {
-                        ""
-                    } else {
-                        initialState.honkNativeApiSecret
-                    },
+                    secret = if (initialState.honkNativeApiRemoteAccess) "" else ipcSecret,
                 )
             }
             runCatching {
@@ -403,8 +408,10 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
                 stateStore.update { state ->
                     if (state.proxyRunning == status.running) state else state.copy(proxyRunning = status.running)
                 }
-                if (status.running) {
-                    honkRuntime.refreshStatus()
+                status.atpdStatus?.let { runtimeStatus ->
+                    if (status.running) {
+                        honkRuntime.applyStatus(runtimeStatus)
+                    }
                 }
             }
         }

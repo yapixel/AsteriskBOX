@@ -287,6 +287,31 @@ class HonkRuntimeRepository(
         return result
     }
 
+    suspend fun reloadConfigAndAwait(): Result<Unit> {
+        val client = requireClient().getOrElse { return Result.failure(it) }
+        val accepted = client.reloadConfig().getOrElse { return Result.failure(it) }
+        if (accepted.operationId.isBlank()) {
+            return Result.success(Unit)
+        }
+        repeat(PROBE_OPERATION_POLL_MAX_ATTEMPTS) {
+            val op = client.getOperation(accepted.operationId).getOrElse {
+                return Result.success(Unit)
+            }
+            val normalizedStatus = op.status.trim().lowercase(Locale.ROOT)
+            if (normalizedStatus.isNotEmpty() && normalizedStatus !in NON_TERMINAL_OPERATION_STATUSES) {
+                return if (normalizedStatus in FAILED_OPERATION_STATUSES) {
+                    Result.failure(
+                        IllegalStateException("honk config reload failed (status=${op.status})"),
+                    )
+                } else {
+                    Result.success(Unit)
+                }
+            }
+            delay(PROBE_OPERATION_POLL_INTERVAL_MILLIS)
+        }
+        return Result.failure(IllegalStateException("Timed out waiting for honk config reload"))
+    }
+
     private suspend fun awaitOperationTerminal(
         client: HonkNativeApiClient,
         operationId: String,
@@ -493,5 +518,6 @@ class HonkRuntimeRepository(
         private const val PROBE_OPERATION_POLL_INTERVAL_MILLIS = 350L
         private const val PROBE_OPERATION_POLL_MAX_ATTEMPTS = 25
         private val NON_TERMINAL_OPERATION_STATUSES = setOf("pending", "running", "queued")
+        private val FAILED_OPERATION_STATUSES = setOf("failed", "error", "canceled", "cancelled")
     }
 }
