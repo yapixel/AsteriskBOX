@@ -72,6 +72,7 @@ import engine.singbox.runtime.ConnectionRouteKind
 import engine.singbox.runtime.SingBoxConnection
 import engine.singbox.runtime.resolvedConnectionRoute
 import features.home.HomeUnavailableValue
+import features.home.destinationGeo
 import features.home.formatHomeCompactBytes
 import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.ConnectionSort
@@ -150,6 +151,7 @@ internal fun HomeRequestsPane(
         frozen = frozenConnections,
         paused = paused,
     )
+    val connectionRefreshMillis = displayed.snapshot.updatedAtMillis
     val allActive = if (appState.proxyRunning) displayed.snapshot.connections else emptyList()
     val visibleRequests = remember(allActive, filter, sort) {
         reduceConnections(
@@ -412,6 +414,7 @@ internal fun HomeRequestsPane(
                                     )
                                     is ConnectionAppRow.Link -> HomeRequestRow(
                                         connection = row.connection,
+                                        connectionRefreshMillis = connectionRefreshMillis,
                                         app = null,
                                         iconSizePx = iconSizePx,
                                         referenceLabels = referenceLabels,
@@ -436,6 +439,7 @@ internal fun HomeRequestsPane(
                                 }
                                 HomeRequestRow(
                                     connection = connection,
+                                    connectionRefreshMillis = connectionRefreshMillis,
                                     app = app,
                                     iconSizePx = iconSizePx,
                                     referenceLabels = referenceLabels,
@@ -464,6 +468,9 @@ internal fun HomeRequestsPane(
         val policyChain = remember(selectedConnection, referenceLabels, unavailableLabel) {
             homeConnectionPolicyChain(selectedConnection, referenceLabels, unavailableLabel)
         }
+        val geo = remember(selectedConnection.id, selectedConnection.destinationIp, selectedConnection.destinationAddress, connectionRefreshMillis) {
+            selectedConnection.destinationGeo()
+        }
         AlertDialog(
             onDismissRequest = { selectedId = null },
             title = {
@@ -479,6 +486,12 @@ internal fun HomeRequestsPane(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     HomeRequestDetailRow(stringResource(R.string.monitor_connections_target), selectedConnection.destinationAddress)
+                    geo?.let {
+                        HomeRequestDetailRow(
+                            stringResource(R.string.monitor_connections_location),
+                            it.label(),
+                        )
+                    }
                     HomeRequestDetailRow(stringResource(R.string.monitor_connections_source), selectedConnection.sourceAddress)
                     HomeRequestDetailRow(stringResource(R.string.monitor_connections_inbound), selectedConnection.inboundType)
                     HomeRequestDetailRow(stringResource(R.string.monitor_connections_process), selectedConnection.process)
@@ -588,6 +601,7 @@ private fun HomeRequestsEmptyState(
 @Composable
 private fun HomeRequestRow(
     connection: SingBoxConnection,
+    connectionRefreshMillis: Long,
     app: ConnectionAppIdentity?,
     iconSizePx: Int,
     referenceLabels: Map<String, String>,
@@ -595,6 +609,9 @@ private fun HomeRequestRow(
     onClick: () -> Unit,
     nested: Boolean = false,
 ) {
+    val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
+        connection.destinationGeo()
+    }
     val colorScheme = MaterialTheme.colorScheme
     val darkTheme = isInDarkTheme()
     val policyChain = remember(connection.chains, referenceLabels, unavailableLabel) {
@@ -648,37 +665,51 @@ private fun HomeRequestRow(
                 connection.network.uppercase().takeIf { it.isNotBlank() },
                 formatHomeRequestDuration(connection.startedAtMillis),
             ).joinToString(" · ")
-            if (meta.isNotBlank()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val location = geo?.label()
+            if (meta.isNotBlank() || location != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = meta,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (location != null) {
+                        Text(
+                            text = location,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
-            val routing = policyChain.ifBlank { connection.rule }
-            if (routing.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    text = routing,
+                    text = policyChain.ifBlank { connection.rule },
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelSmall,
                     color = routeTint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = trafficText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (hasActiveRate) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (hasActiveRate) colorScheme.primary else colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
-        }
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = trafficText,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (hasActiveRate) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (hasActiveRate) colorScheme.primary else colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }

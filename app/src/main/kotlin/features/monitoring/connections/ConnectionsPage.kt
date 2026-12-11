@@ -65,6 +65,7 @@ import app.visibleManagedReference
 import coil3.compose.AsyncImage
 import engine.singbox.runtime.ConnectionRouteKind
 import engine.singbox.runtime.SingBoxConnection
+import features.home.destinationGeo
 import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.ConnectionSort
 import features.monitoring.MonitoringConnectionsFocusState
@@ -227,6 +228,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
         frozen = frozenConnections,
         paused = paused,
     )
+    val connectionRefreshMillis = displayedConnections.snapshot.updatedAtMillis
     val visibleConnections = remember(listedConnections, query, tab, sort) {
         if (tab.replacesConnections) emptyList() else reduceConnections(
             connections = listedConnections,
@@ -280,6 +282,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
         } else null
         ConnectionCard(
             connection = connection,
+            connectionRefreshMillis = connectionRefreshMillis,
             app = app,
             iconSizePx = iconSizePx,
             selected = selectedId == connection.id,
@@ -453,6 +456,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                 )
                 ConnectionDetails(
                     connection = connection,
+                    connectionRefreshMillis = connectionRefreshMillis,
                     policyChain = connectionPolicyChain(connection, referenceLabels, unavailableLabel),
                     detectedClosedAt = if (showClosed) {
                         displayedHistory.closed[connection.id]?.detectedAtMillis
@@ -712,6 +716,7 @@ internal fun ConnectionAppIcon(
 @Composable
 private fun ConnectionCard(
     connection: SingBoxConnection,
+    connectionRefreshMillis: Long,
     app: ConnectionAppIdentity?,
     iconSizePx: Int,
     selected: Boolean,
@@ -724,6 +729,9 @@ private fun ConnectionCard(
     unavailableLabel: String,
 ) {
     val policyChain = connectionPolicyChain(connection, referenceLabels, unavailableLabel)
+    val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
+        connection.destinationGeo()
+    }
     AsteriskSelectionCard(
         selected = selected,
         onClick = onOpen,
@@ -755,6 +763,7 @@ private fun ConnectionCard(
                         connection.inboundType.takeIf { it.isNotBlank() },
                         connection.network.uppercase().ifBlank { stringResource(R.string.common_unknown) },
                         formatDuration(connection.startedAtMillis, detectedClosedAt),
+                        geo?.label(),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -792,6 +801,7 @@ private fun ConnectionCard(
 @Composable
 private fun ConnectionDetails(
     connection: SingBoxConnection,
+    connectionRefreshMillis: Long,
     policyChain: String,
     detectedClosedAt: Long?,
 ) {
@@ -804,6 +814,15 @@ private fun ConnectionDetails(
     DetailRow(stringResource(R.string.monitor_connections_source), connection.sourceAddress)
     DetailRow(stringResource(R.string.monitor_connections_inbound), connection.inboundType)
     DetailRow(stringResource(R.string.monitor_connections_target), connection.destinationAddress)
+    val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
+        connection.destinationGeo()
+    }
+    geo?.let {
+        DetailRow(
+            stringResource(R.string.monitor_connections_location),
+            it.label(),
+        )
+    }
     DetailRow(stringResource(R.string.monitor_connections_process), connection.process)
     DetailRow(stringResource(R.string.monitor_connections_network), connection.network.uppercase())
     DetailRow(
