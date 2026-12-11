@@ -276,6 +276,27 @@ class AtpdPublisher(
           until [ "$(getprop sys.boot_completed)" = "1" ]; do
             sleep 1
           done
+          ext_alive() {
+            for pf in /data/adb/atp/run/atpd.pid /data/adb/atp/run/honk.pid /data/adb/atp/run/sing-box.pid; do
+              [ -r "${'$'}pf" ] || continue
+              pid="$(cat "${'$'}pf" 2>/dev/null || true)"
+              case "${'$'}pid" in ''|*[!0-9]*) continue ;; esac
+              kill -0 "${'$'}pid" 2>/dev/null && return 0
+            done
+            return 1
+          }
+          if ext_alive; then
+            if [ -x /data/adb/atp/atpd_service.sh ]; then
+              /data/adb/atp/atpd_service.sh stop || true
+            elif [ -x /data/adb/atp/atpd ]; then
+              /data/adb/atp/atpd -c /data/adb/atp/atp.conf stop || true
+            fi
+            i=0
+            while ext_alive && [ "${'$'}i" -lt 25 ]; do
+              sleep 0.2
+              i=$((i + 1))
+            done
+          fi
           if [ -x ${AtpdRuntimePaths.ATPD_BIN.shellQuote()} ] && [ -f ${AtpdRuntimePaths.ATP_CONF.shellQuote()} ]; then
             ${AtpdRuntimePaths.ATPD_BIN.shellQuote()} start --config ${AtpdRuntimePaths.ATP_CONF.shellQuote()}
           fi

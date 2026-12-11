@@ -101,6 +101,60 @@ class AtpdSupervisorController(
         Unit
     }
 
+    suspend fun stopExternalAtpIfPresent(): Result<Unit> = runCatching {
+        val extRoot = "/data/adb/atp"
+        val extSvc = "$extRoot/atpd_service.sh"
+        val extBin = "$extRoot/atpd"
+        val extConf = "$extRoot/atp.conf"
+        val extRunDir = "$extRoot/run"
+        val command = buildString {
+            appendLine("(")
+            appendLine("set -eu")
+            appendLine("ext_alive() {")
+            appendLine(
+                "  for pf in ${"$extRunDir/atpd.pid".shellQuote()} " +
+                    "${"$extRunDir/honk.pid".shellQuote()} " +
+                    "${"$extRunDir/sing-box.pid".shellQuote()}; do",
+            )
+            appendLine("    [ -r \"\$pf\" ] || continue")
+            appendLine("    pid=\"\$(cat \"\$pf\" 2>/dev/null || true)\"")
+            appendLine("    case \"\$pid\" in")
+            appendLine("      ''|*[!0-9]*) continue ;;")
+            appendLine("    esac")
+            appendLine("    if kill -0 \"\$pid\" 2>/dev/null; then")
+            appendLine("      return 0")
+            appendLine("    fi")
+            appendLine("  done")
+            appendLine("  return 1")
+            appendLine("}")
+            appendLine("if ext_alive; then")
+            appendLine("  if [ -x ${extSvc.shellQuote()} ]; then")
+            appendLine("    ${extSvc.shellQuote()} stop || true")
+            appendLine("  elif [ -x ${extBin.shellQuote()} ]; then")
+            appendLine("    ${extBin.shellQuote()} -c ${extConf.shellQuote()} stop || true")
+            appendLine("  fi")
+            appendLine("  i=0")
+            appendLine("  while ext_alive && [ \"\$i\" -lt 25 ]; do")
+            appendLine("    sleep 0.2")
+            appendLine("    i=\$((i + 1))")
+            appendLine("  done")
+            appendLine("  if ext_alive; then")
+            appendLine("    echo 'External /data/adb/atp instance did not stop within 5s' >&2")
+            appendLine("    exit 1")
+            appendLine("  fi")
+            appendLine("fi")
+            appendLine(")")
+        }.trimEnd()
+        val result = rootShell.exec(
+            command = command,
+            options = ShellExecOptions(logFailure = false),
+        )
+        check(result.errno == 0) {
+            val detail = AtpdSecretRedactor.redact(result.stderr.ifBlank { result.stdout }).trim()
+            detail.ifEmpty { "Failed to stop external /data/adb/atp instance (exit=${result.errno})" }
+        }
+    }
+
     suspend fun reload(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> {
         if (configPath == AtpdRuntimePaths.ATP_CONF) {
             val ipcResult = sendDirectIpcCommand("reload")

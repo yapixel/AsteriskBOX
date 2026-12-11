@@ -193,6 +193,9 @@ internal class AndroidProxyEngine(
         if (existing == null) {
             supervisor.stopLegacyIfPresent()
         }
+        if (existing?.daemonRunning != true) {
+            supervisor.stopExternalAtpIfPresent().getOrThrow()
+        }
         val reusingSamePort = existing?.coreRunning == true &&
             existing.apiPort == resolvedState.honkNativeApiPort
         if (!reusingSamePort) {
