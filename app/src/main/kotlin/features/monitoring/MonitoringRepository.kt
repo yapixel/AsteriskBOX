@@ -854,7 +854,6 @@ internal class MonitoringRepository(
         }
         val geoTable = HomeGeoIpCountryIndex.peekCached()
             ?: runCatching { HomeGeoIpCountryIndex.load(appContext) }.getOrNull()
-            ?: return emptyList()
 
         class FlowAccumulator(
             val countryCode: String,
@@ -870,19 +869,20 @@ internal class MonitoringRepository(
 
         val buckets = HashMap<String, FlowAccumulator>(12)
         val nextConnBytes = HashMap<String, Pair<Long, Long>>(connections.size)
-        val pendingCityPrefixes = LinkedHashMap<String, String>(8)
+        val pendingCityPrefixes = LinkedHashMap<String, String>(MaxFlowCityLookups)
 
         for (connection in connections) {
-            if (connection.resolvedConnectionRoute() != ConnectionRouteKind.Proxy) continue
             val rawIp = connection.destinationIp
             val prefix24 = if (rawIp.isNotEmpty()) publicIpv4Prefix24OrNull(rawIp) else null
             val geoKey = prefix24 ?: flowGeoHostKeyOrNull(rawIp, connection.destinationAddress)
             val cachedCity = geoKey?.let { HomeFlowCityGeoCache.peek(it) }
-            if (geoKey != null && cachedCity == null && pendingCityPrefixes.size < MaxHomeProxyCountryFlows) {
+            // Queue the lookup before the offline fallback so destinations it cannot place still get resolved.
+            if (geoKey != null && cachedCity == null && pendingCityPrefixes.size < MaxFlowCityLookups) {
                 if (HomeFlowCityGeoCache.shouldQuery(geoKey)) {
                     pendingCityPrefixes.putIfAbsent(geoKey, if (prefix24 != null) rawIp else geoKey)
                 }
             }
+            if (geoTable == null || connection.resolvedConnectionRoute() != ConnectionRouteKind.Proxy) continue
             val iso = cachedCity?.countryCode
                 ?: geoTable.lookupConnectionDestination(rawIp, connection.destinationAddress)
                 ?: continue
@@ -1178,6 +1178,7 @@ private const val PrefExitCity = "city"
 private const val PrefExitLatitude = "latitude_bits"
 private const val PrefExitLongitude = "longitude_bits"
 private const val MaxHomeProxyCountryFlows = 8
+private const val MaxFlowCityLookups = 24
 private const val FlowCityLookupCooldownMillis = 4_000L
 private const val SocketUidCacheThrottleMillis = 800L
 private const val LogTag = "MonitoringRepository"
