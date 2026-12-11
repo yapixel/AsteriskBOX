@@ -43,7 +43,7 @@ class HonkDaeCompilerTest {
         assertTrue(dae.contains("wan_interface: auto"))
         assertTrue(dae.contains("nfqueue_enable: false"))
         assertTrue(dae.contains("data_dir: '/data/adb/hurge/data'"))
-        assertTrue(dae.contains("log_file: '/data/adb/hurge/honk.log'"))
+        assertTrue(dae.contains("log_file: '/data/adb/hurge/log/honk.log'"))
         assertTrue(dae.contains("experimental {"))
         assertTrue(dae.contains("native_api {"))
         assertTrue(dae.contains("enabled: true"))

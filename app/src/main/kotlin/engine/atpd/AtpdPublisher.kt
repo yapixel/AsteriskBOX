@@ -163,13 +163,17 @@ class AtpdPublisher(
         appendLine(
             "mkdir -p ${AtpdRuntimePaths.ROOT_DIR.shellQuote()} " +
                 "${AtpdRuntimePaths.BIN_DIR.shellQuote()} " +
+                "${AtpdRuntimePaths.CONFIG_DIR.shellQuote()} " +
                 "${AtpdRuntimePaths.DATA_DIR.shellQuote()} " +
+                "${AtpdRuntimePaths.LOG_DIR.shellQuote()} " +
                 "${AtpdRuntimePaths.RUN_DIR.shellQuote()}",
         )
         appendLine(
             "chmod 0755 ${AtpdRuntimePaths.ROOT_DIR.shellQuote()} " +
                 "${AtpdRuntimePaths.BIN_DIR.shellQuote()} " +
+                "${AtpdRuntimePaths.CONFIG_DIR.shellQuote()} " +
                 "${AtpdRuntimePaths.DATA_DIR.shellQuote()} " +
+                "${AtpdRuntimePaths.LOG_DIR.shellQuote()} " +
                 "${AtpdRuntimePaths.RUN_DIR.shellQuote()}",
         )
 
@@ -204,15 +208,25 @@ class AtpdPublisher(
                 if (srcFile.isFile && srcFile.canRead()) {
                     val srcPath = srcFile.absolutePath.shellQuote()
                     val dstDataPath = "${AtpdRuntimePaths.DATA_DIR}/$assetName".shellQuote()
-                    val dstRootPath = "${AtpdRuntimePaths.ROOT_DIR}/$assetName".shellQuote()
                     val tmpAsset = "${AtpdRuntimePaths.DATA_DIR}/.$assetName.tmp".shellQuote()
                     appendLine("cp -f $srcPath $tmpAsset")
                     appendLine("chmod 0644 $tmpAsset")
                     appendLine("mv -f $tmpAsset $dstDataPath")
-                    appendLine("ln -sf $dstDataPath $dstRootPath")
                 }
             }
         }
+        // Clean up legacy root-level files from pre-FHS Hurge layouts.
+        appendLine(
+            "rm -f " +
+                "${"${AtpdRuntimePaths.ROOT_DIR}/atpd".shellQuote()} " +
+                "${"${AtpdRuntimePaths.ROOT_DIR}/atp.conf".shellQuote()} " +
+                "${"${AtpdRuntimePaths.ROOT_DIR}/config.dae".shellQuote()} " +
+                "${"${AtpdRuntimePaths.ROOT_DIR}/honk.log".shellQuote()} " +
+                "${"${AtpdRuntimePaths.ROOT_DIR}/geosite.dat".shellQuote()} " +
+                "${"${AtpdRuntimePaths.ROOT_DIR}/geoip.dat".shellQuote()} " +
+                "${"${AtpdRuntimePaths.RUN_DIR}/atp.log".shellQuote()} " +
+                "2>/dev/null || true",
+        )
 
         appendLine("printf 'atpd_updated=%s\\nhonk_updated=%s\\n' \"\$atpd_updated\" \"\$honk_updated\"")
         appendLine(")")

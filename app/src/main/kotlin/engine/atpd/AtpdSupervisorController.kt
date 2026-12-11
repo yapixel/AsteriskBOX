@@ -38,11 +38,18 @@ class AtpdSupervisorController(
         }
     }
 
-    suspend fun reload(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> =
-        execAtpdCommand(
+    suspend fun reload(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> {
+        if (configPath == AtpdRuntimePaths.ATP_CONF) {
+            val udsResult = sendUdsCommand(AtpdRuntimePaths.ATPD_SOCKET, "reload\n")
+            if (udsResult.isSuccess) {
+                return Result.success(Unit)
+            }
+        }
+        return execAtpdCommand(
             action = "reload",
             command = buildSingleCommand("reload", configPath),
         )
+    }
 
     suspend fun restart(configPath: String = AtpdRuntimePaths.ATP_CONF): Result<Unit> =
         execAtpdCommand(
@@ -103,7 +110,7 @@ class AtpdSupervisorController(
 
     suspend fun removeBootScript(): Result<Unit> = publisher.removeBootScript()
 
-    private suspend fun queryStatusViaUds(socketPath: String): Result<AtpdRuntimeStatus> =
+    private suspend fun sendUdsCommand(socketPath: String, command: String): Result<String> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 android.net.LocalSocket().use { socket ->
@@ -114,7 +121,7 @@ class AtpdSupervisorController(
                         ),
                     )
                     socket.soTimeout = UDS_TIMEOUT_MILLIS
-                    socket.outputStream.write("status-json\n".toByteArray(Charsets.UTF_8))
+                    socket.outputStream.write(command.toByteArray(Charsets.UTF_8))
                     socket.outputStream.flush()
                     socket.shutdownOutput()
                     val input = socket.inputStream
@@ -128,10 +135,15 @@ class AtpdSupervisorController(
                         total += read
                     }
                     val payload = out.toString(Charsets.UTF_8.name())
-                    check(payload.isNotBlank()) { "Empty atpd UDS status response" }
-                    AtpdStatusParser.parseJson(payload).getOrThrow()
+                    check(payload.isNotBlank()) { "Empty atpd UDS response" }
+                    payload
                 }
             }
+        }
+
+    private suspend fun queryStatusViaUds(socketPath: String): Result<AtpdRuntimeStatus> =
+        sendUdsCommand(socketPath, "status-json\n").mapCatching { payload ->
+            AtpdStatusParser.parseJson(payload).getOrThrow()
         }
 
     companion object {
