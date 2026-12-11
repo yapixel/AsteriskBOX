@@ -18,6 +18,7 @@ import engine.honk.config.validateHurgeConfiguration
 import features.logs.FailureLogContext
 import features.logs.reportFailure
 import features.settings.sheets.ConnectionTestSettingsBottomSheet
+import features.settings.sheets.LanInterfaceBottomSheet
 import features.settings.sheets.NativeApiPortBottomSheet
 import features.settings.sheets.NetworkQualitySettingsSheet
 import features.settings.sheets.NetworkQualityTestSheet
@@ -127,6 +128,21 @@ internal fun SettingsBottomSheetsHost(
                 operation = "save_honk_wan_interface",
                 transform = { state -> state.copy(honkWanInterface = wanInterface) },
                 close = { sheetState.showWanInterface = false },
+            )
+        },
+    )
+
+    LanInterfaceBottomSheet(
+        show = sheetState.showLanInterface,
+        saving = validating,
+        value = sheetState.lanInterfaceDraft,
+        onValueChange = { sheetState.lanInterfaceDraft = it },
+        onDismissRequest = { if (!validating) sheetState.showLanInterface = false },
+        onSave = { lanInterface ->
+            validateAndCommit(
+                operation = "save_honk_lan_interface",
+                transform = { state -> state.copy(honkLanInterface = lanInterface) },
+                close = { sheetState.showLanInterface = false },
             )
         },
     )

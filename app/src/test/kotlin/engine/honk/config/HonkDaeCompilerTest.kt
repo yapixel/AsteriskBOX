@@ -42,8 +42,10 @@ class HonkDaeCompilerTest {
         assertTrue(dae.contains("global {"))
         assertTrue(dae.contains("wan_interface: auto"))
         assertTrue(dae.contains("nfqueue_enable: false"))
+        assertTrue(dae.contains("disable_waiting_network: true"))
+        assertTrue(dae.contains("shutdown_wait_connections: true"))
         assertTrue(dae.contains("data_dir: '/data/adb/hurge/data'"))
-        assertTrue(dae.contains("log_file: '/data/adb/hurge/log/honk.log'"))
+        assertFalse(dae.contains("log_file:"))
         assertTrue(dae.contains("experimental {"))
         assertTrue(dae.contains("native_api {"))
         assertTrue(dae.contains("enabled: true"))
@@ -60,6 +62,33 @@ class HonkDaeCompilerTest {
         assertFalse(dae.contains("external_controller"))
         assertFalse(dae.contains("clash_api {"))
         assertFalse(dae.contains("subscription {"))
+    }
+
+    @Test
+    fun advancedGlobalOptionsEmitLanPreconnectUtlsFragmentAndMptcp() {
+        val result = HonkDaeCompiler.compile(
+            state = PersistedAppState(),
+            apiPort = 9527,
+            apiSecret = "hurge-test-secret-0123456789",
+            enableGoogleVpnMode = false,
+            options = HonkCompileOptions(
+                lanInterface = "ap0, rndis0",
+                preconnectNodeCount = "0",
+                udpWarmNodeCount = 2,
+                tlsImplementation = "utls",
+                utlsImitate = "chrome_auto",
+                tlsFragment = true,
+                mptcp = true,
+            ),
+        )
+        val dae = result.daeText
+        assertTrue(dae.contains("lan_interface: ap0, rndis0"))
+        assertTrue(dae.contains("preconnect_node_count: 0"))
+        assertTrue(dae.contains("udp_warm_node_count: 2"))
+        assertTrue(dae.contains("tls_implementation: utls"))
+        assertTrue(dae.contains("utls_imitate: chrome_auto"))
+        assertTrue(dae.contains("tls_fragment: true"))
+        assertTrue(dae.contains("mptcp: true"))
     }
 
     @Test

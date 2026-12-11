@@ -74,6 +74,14 @@ data class AppState(
     val atpdTcpCongestion: String = DefaultAtpdTcpCongestion,
     val honkDialMode: String = DefaultHonkDialMode,
     val honkWanInterface: String = DefaultHonkWanInterface,
+    val honkLanInterface: String = "",
+    val honkDisableWaitingNetwork: Boolean = true,
+    val honkShutdownWaitConnections: Boolean = true,
+    val honkPreconnectNodeCount: String = "auto",
+    val honkTlsImplementation: String = "tls",
+    val honkUtlsImitate: String = "chrome_auto",
+    val honkTlsFragment: Boolean = false,
+    val honkMptcp: Boolean = false,
     val enableLocalDns: Boolean = true,
 
     val localProxyPort: String = "10810",
@@ -235,6 +243,14 @@ internal fun AppState.runtimeConfigChangedFrom(previous: AppState): Boolean {
         atpdTcpCongestion != previous.atpdTcpCongestion ||
         honkDialMode != previous.honkDialMode ||
         honkWanInterface != previous.honkWanInterface ||
+        honkLanInterface != previous.honkLanInterface ||
+        honkDisableWaitingNetwork != previous.honkDisableWaitingNetwork ||
+        honkShutdownWaitConnections != previous.honkShutdownWaitConnections ||
+        honkPreconnectNodeCount != previous.honkPreconnectNodeCount ||
+        honkTlsImplementation != previous.honkTlsImplementation ||
+        honkUtlsImitate != previous.honkUtlsImitate ||
+        honkTlsFragment != previous.honkTlsFragment ||
+        honkMptcp != previous.honkMptcp ||
         coreLogLevel != previous.coreLogLevel ||
         enableIpv6 != previous.enableIpv6 ||
         enableIpv6Prefer != previous.enableIpv6Prefer ||

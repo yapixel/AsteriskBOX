@@ -267,11 +267,25 @@ internal fun SettingsCoreSection(
 internal fun SettingsHonkSection(
     honkDialMode: String,
     honkWanInterface: String,
+    honkLanInterface: String,
+    honkPreconnectNodeCount: String,
+    honkUtlsEnabled: Boolean,
+    honkTlsFragment: Boolean,
+    honkMptcp: Boolean,
+    honkDisableWaitingNetwork: Boolean,
+    honkShutdownWaitConnections: Boolean,
     coreLogLevel: String,
     honkNativeApiPort: Int,
     honkNativeApiRemoteAccess: Boolean,
     onHonkDialModeChange: (String) -> Unit,
     onOpenWanInterface: () -> Unit,
+    onOpenLanInterface: () -> Unit,
+    onHonkPreconnectNodeCountChange: (String) -> Unit,
+    onHonkUtlsEnabledChange: (Boolean) -> Unit,
+    onHonkTlsFragmentChange: (Boolean) -> Unit,
+    onHonkMptcpChange: (Boolean) -> Unit,
+    onHonkDisableWaitingNetworkChange: (Boolean) -> Unit,
+    onHonkShutdownWaitConnectionsChange: (Boolean) -> Unit,
     onCoreLogLevelChange: (String) -> Unit,
     onOpenNativeApiPort: () -> Unit,
     onHonkNativeApiRemoteAccessChange: (Boolean) -> Unit,
@@ -286,7 +300,13 @@ internal fun SettingsHonkSection(
     val selectedDialModeIndex = SupportedHonkDialModes
         .indexOf(normalizedDialMode)
         .coerceAtLeast(0)
+    val preconnectOptions = listOf("auto", "0", "2", "4", "8")
+    val normalizedPreconnect = honkPreconnectNodeCount.trim().lowercase().ifEmpty { "auto" }
+    val selectedPreconnectIndex = preconnectOptions.indexOf(normalizedPreconnect).coerceAtLeast(0)
     val resolvedWan = honkWanInterface.trim().ifEmpty { DefaultHonkWanInterface }
+    val resolvedLan = honkLanInterface.trim().ifEmpty {
+        stringResource(R.string.settings_honk_lan_interface_disabled)
+    }
     val resolvedApiPort = honkNativeApiPort.takeIf { it in 1..65535 } ?: DefaultHonkNativeApiPort
 
     SmallTitle(text = stringResource(R.string.settings_honk_engine))
@@ -307,6 +327,64 @@ internal fun SettingsHonkSection(
             icon = Icons.Rounded.SettingsEthernet,
             summary = resolvedWan,
             onClick = onOpenWanInterface,
+            accent = IconAccent.MaskCyan,
+        )
+        ArrowPreference(
+            title = stringResource(R.string.settings_honk_lan_interface),
+            icon = Icons.Rounded.SettingsEthernet,
+            summary = resolvedLan,
+            onClick = onOpenLanInterface,
+            accent = IconAccent.MaskCyan,
+        )
+        OverlayDropdownPreference(
+            title = stringResource(R.string.settings_honk_preconnect),
+            icon = Icons.Rounded.TravelExplore,
+            summary = stringResource(R.string.settings_honk_preconnect_summary),
+            items = preconnectOptions,
+            selectedIndex = selectedPreconnectIndex,
+            onSelectedIndexChange = { index ->
+                preconnectOptions.getOrNull(index)?.let(onHonkPreconnectNodeCountChange)
+            },
+            accent = IconAccent.MaskBlueVariant,
+        )
+        SwitchPreference(
+            title = stringResource(R.string.settings_honk_utls),
+            icon = Icons.Rounded.VpnLock,
+            summary = stringResource(R.string.settings_honk_utls_summary),
+            checked = honkUtlsEnabled,
+            onCheckedChange = onHonkUtlsEnabledChange,
+            accent = IconAccent.MaskGreen,
+        )
+        SwitchPreference(
+            title = stringResource(R.string.settings_honk_tls_fragment),
+            icon = Icons.Rounded.VpnLock,
+            summary = stringResource(R.string.settings_honk_tls_fragment_summary),
+            checked = honkTlsFragment,
+            onCheckedChange = onHonkTlsFragmentChange,
+            accent = IconAccent.MaskCyan,
+        )
+        SwitchPreference(
+            title = stringResource(R.string.settings_honk_mptcp),
+            icon = Icons.Rounded.Hub,
+            summary = stringResource(R.string.settings_honk_mptcp_summary),
+            checked = honkMptcp,
+            onCheckedChange = onHonkMptcpChange,
+            accent = IconAccent.MaskBlueVariant,
+        )
+        SwitchPreference(
+            title = stringResource(R.string.settings_honk_disable_waiting_network),
+            icon = Icons.Rounded.TravelExplore,
+            summary = stringResource(R.string.settings_honk_disable_waiting_network_summary),
+            checked = honkDisableWaitingNetwork,
+            onCheckedChange = onHonkDisableWaitingNetworkChange,
+            accent = IconAccent.MaskGreen,
+        )
+        SwitchPreference(
+            title = stringResource(R.string.settings_honk_shutdown_wait),
+            icon = Icons.Rounded.Hub,
+            summary = stringResource(R.string.settings_honk_shutdown_wait_summary),
+            checked = honkShutdownWaitConnections,
+            onCheckedChange = onHonkShutdownWaitConnectionsChange,
             accent = IconAccent.MaskCyan,
         )
         OverlayDropdownPreference(

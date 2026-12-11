@@ -411,6 +411,13 @@ private fun SettingsContent(
                 SettingsHonkSection(
                     honkDialMode = appState.honkDialMode,
                     honkWanInterface = resolvedWan,
+                    honkLanInterface = appState.honkLanInterface,
+                    honkPreconnectNodeCount = appState.honkPreconnectNodeCount,
+                    honkUtlsEnabled = appState.honkTlsImplementation.equals("utls", ignoreCase = true),
+                    honkTlsFragment = appState.honkTlsFragment,
+                    honkMptcp = appState.honkMptcp,
+                    honkDisableWaitingNetwork = appState.honkDisableWaitingNetwork,
+                    honkShutdownWaitConnections = appState.honkShutdownWaitConnections,
                     coreLogLevel = appState.coreLogLevel,
                     honkNativeApiPort = resolvedApiPort,
                     honkNativeApiRemoteAccess = appState.honkNativeApiRemoteAccess,
@@ -419,6 +426,38 @@ private fun SettingsContent(
                         updateAppState { state -> state.copy(honkDialMode = normalized) }
                     },
                     onOpenWanInterface = { sheetState.openWanInterface(appState) },
+                    onOpenLanInterface = { sheetState.openLanInterface(appState) },
+                    onHonkPreconnectNodeCountChange = { count ->
+                        if (count != appState.honkPreconnectNodeCount) {
+                            updateAppState { state -> state.copy(honkPreconnectNodeCount = count) }
+                        }
+                    },
+                    onHonkUtlsEnabledChange = { enabled ->
+                        val next = if (enabled) "utls" else "tls"
+                        if (next != appState.honkTlsImplementation) {
+                            updateAppState { state -> state.copy(honkTlsImplementation = next) }
+                        }
+                    },
+                    onHonkTlsFragmentChange = { enabled ->
+                        if (enabled != appState.honkTlsFragment) {
+                            updateAppState { state -> state.copy(honkTlsFragment = enabled) }
+                        }
+                    },
+                    onHonkMptcpChange = { enabled ->
+                        if (enabled != appState.honkMptcp) {
+                            updateAppState { state -> state.copy(honkMptcp = enabled) }
+                        }
+                    },
+                    onHonkDisableWaitingNetworkChange = { enabled ->
+                        if (enabled != appState.honkDisableWaitingNetwork) {
+                            updateAppState { state -> state.copy(honkDisableWaitingNetwork = enabled) }
+                        }
+                    },
+                    onHonkShutdownWaitConnectionsChange = { enabled ->
+                        if (enabled != appState.honkShutdownWaitConnections) {
+                            updateAppState { state -> state.copy(honkShutdownWaitConnections = enabled) }
+                        }
+                    },
                     onCoreLogLevelChange = { level ->
                         val normalized = normalizeHonkLogLevel(level)
                         if (normalized != appState.coreLogLevel) {

@@ -294,8 +294,16 @@ internal fun AppState.toAtpConfigSettings(
 internal fun AppState.toHonkCompileOptions(): HonkCompileOptions =
     HonkCompileOptions(
         wanInterface = honkWanInterface.trim().ifEmpty { DefaultHonkWanInterface },
+        lanInterface = honkLanInterface.trim(),
         logLevel = normalizeHonkLogLevel(coreLogLevel),
         dialMode = normalizeHonkDialMode(honkDialMode),
+        disableWaitingNetwork = honkDisableWaitingNetwork,
+        shutdownWaitConnections = honkShutdownWaitConnections,
+        preconnectNodeCount = honkPreconnectNodeCount.trim().ifEmpty { "auto" },
+        tlsImplementation = honkTlsImplementation.trim().ifEmpty { "tls" },
+        utlsImitate = honkUtlsImitate.trim().ifEmpty { "chrome_auto" },
+        tlsFragment = honkTlsFragment,
+        mptcp = honkMptcp,
         tcpCheckUrl = connectionTestUrl.trim().ifEmpty { "https://www.gstatic.com/generate_204" },
         ipVersionPrefer = when {
             !enableIpv6 -> 4

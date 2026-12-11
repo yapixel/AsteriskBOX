@@ -1440,6 +1440,15 @@ internal object HonkDaeCompiler {
 
         appendLine("global {")
         appendLine("    wan_interface: ${HonkDaeQuoting.quoteIfNeeded(wan)}")
+        val lanIfaces = options.lanInterface
+            .split(',', '\n', ' ')
+            .map { HonkDaeQuoting.stripControlChars(it).trim() }
+            .filter(String::isNotEmpty)
+        if (lanIfaces.isNotEmpty()) {
+            appendLine(
+                "    lan_interface: ${lanIfaces.joinToString(", ") { HonkDaeQuoting.quoteIfNeeded(it) }}",
+            )
+        }
         appendLine("    log_level: ${HonkDaeQuoting.quoteIfNeeded(logLevel)}")
         if (options.logFile.isNotBlank()) {
             appendLine("    log_file: ${HonkDaeQuoting.quoteSingle(options.logFile)}")
@@ -1447,6 +1456,34 @@ internal object HonkDaeCompiler {
         appendLine("    data_dir: ${HonkDaeQuoting.quoteSingle(options.dataDir)}")
         appendLine("    dial_mode: $dialMode")
         appendLine("    nfqueue_enable: false")
+        if (options.disableWaitingNetwork) {
+            appendLine("    disable_waiting_network: true")
+        }
+        if (options.shutdownWaitConnections) {
+            appendLine("    shutdown_wait_connections: true")
+        }
+        val preconnect = options.preconnectNodeCount.trim().lowercase()
+        if (preconnect.isNotEmpty() && preconnect != "auto") {
+            val count = preconnect.toIntOrNull()
+            if (count != null && count >= 0) {
+                appendLine("    preconnect_node_count: $count")
+            }
+        }
+        if (options.udpWarmNodeCount > 0) {
+            appendLine("    udp_warm_node_count: ${options.udpWarmNodeCount}")
+        }
+        if (options.tlsImplementation.trim().equals("utls", ignoreCase = true)) {
+            appendLine("    tls_implementation: utls")
+            val imitate = HonkDaeQuoting.stripControlChars(options.utlsImitate).trim()
+                .ifEmpty { "chrome_auto" }
+            appendLine("    utls_imitate: ${HonkDaeQuoting.quoteIfNeeded(imitate)}")
+        }
+        if (options.tlsFragment) {
+            appendLine("    tls_fragment: true")
+        }
+        if (options.mptcp) {
+            appendLine("    mptcp: true")
+        }
         if (bootstrap.isNotEmpty()) {
             appendLine("    bootstrap_resolver: ${HonkDaeQuoting.quoteSingle(bootstrap)}")
         }

@@ -236,6 +236,86 @@ internal fun WanInterfaceBottomSheet(
 }
 
 @Composable
+internal fun LanInterfaceBottomSheet(
+    show: Boolean,
+    saving: Boolean,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var fieldResetGeneration by remember(show) { mutableIntStateOf(0) }
+    val trimmed = value.trim()
+    val valid = trimmed.isEmpty() || trimmed.split(',').all { entry -> isValidWanInterface(entry.trim()) }
+    val errorText = if (valid) null else stringResource(R.string.settings_honk_wan_interface_invalid)
+    val canSave = valid && !saving
+
+    SettingsModalBottomSheet(
+        show = show,
+        dismissEnabled = !saving,
+        title = stringResource(R.string.settings_honk_lan_interface),
+        startAction = {
+            AsteriskCancelButton(
+                enabled = !saving,
+                onClick = onDismissRequest,
+            )
+        },
+        endAction = {
+            AsteriskSaveButton(
+                enabled = canSave,
+                onClick = {
+                    if (canSave) onSave(trimmed)
+                },
+            )
+        },
+        onDismissRequest = onDismissRequest,
+    ) {
+        key(show) {
+            SettingsSheetContent {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_honk_lan_interface_summary),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    key(fieldResetGeneration) {
+                        SettingsTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            label = stringResource(R.string.settings_honk_lan_interface),
+                            errorText = errorText,
+                            enabled = !saving,
+                        )
+                    }
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("", "ap0", "wlan1", "rndis0").forEach { preset ->
+                            AsteriskFilterChip(
+                                selected = trimmed == preset,
+                                enabled = !saving,
+                                label = preset.ifEmpty { stringResource(R.string.settings_honk_lan_interface_disabled) },
+                                onClick = {
+                                    onValueChange(preset)
+                                    fieldResetGeneration += 1
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun NativeApiPortBottomSheet(
     show: Boolean,
     saving: Boolean,

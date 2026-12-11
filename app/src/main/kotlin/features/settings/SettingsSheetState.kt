@@ -23,6 +23,9 @@ internal class SettingsSheetState {
     var showWanInterface by mutableStateOf(false)
     var wanInterfaceDraft by mutableStateOf(DefaultHonkWanInterface)
 
+    var showLanInterface by mutableStateOf(false)
+    var lanInterfaceDraft by mutableStateOf("")
+
     var showNativeApiPort by mutableStateOf(false)
     var nativeApiPortDraft by mutableStateOf(DefaultHonkNativeApiPort.toString())
 
@@ -42,6 +45,11 @@ internal class SettingsSheetState {
     fun openWanInterface(appState: AppState) {
         wanInterfaceDraft = appState.honkWanInterface.trim().ifEmpty { DefaultHonkWanInterface }
         showWanInterface = true
+    }
+
+    fun openLanInterface(appState: AppState) {
+        lanInterfaceDraft = appState.honkLanInterface.trim()
+        showLanInterface = true
     }
 
     fun openNativeApiPort(appState: AppState) {
