@@ -388,7 +388,9 @@ class AsteriskApplication : Application(), SingletonImageLoader.Factory {
             val initialState = stateStore.state.value
             val ipcSecret = initialState.honkNativeApiSecret.trim()
                 .takeIf(String::isNotEmpty)
-                ?: runCatching { settingsPreferences.getOrCreateHonkNativeApiSecret() }.getOrDefault("")
+                ?: runCatching {
+                    data.AppSettingsPreferences(applicationContext).getOrCreateHonkNativeApiSecret()
+                }.getOrDefault("")
             if (initialState.honkNativeApiPort in 1..65535 && ipcSecret.isNotEmpty()) {
                 atpdSupervisor.configureIpc(
                     port = deriveAtpdIpcPort(initialState.honkNativeApiPort),
