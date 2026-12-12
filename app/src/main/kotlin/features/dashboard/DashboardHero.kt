@@ -276,7 +276,7 @@ internal fun HomePowerHero(
     onSelectMode: (Int) -> Unit = {},
     onRadarGeometryChange: (Offset, Float, Float) -> Unit = { _, _, _ -> },
     radarGestureModifier: Modifier = Modifier,
-    radarDimFraction: Float = 0f,
+    radarDimFraction: () -> Float = { 0f },
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val darkTheme = isInDarkTheme()

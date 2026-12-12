@@ -53,7 +53,10 @@ import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -430,15 +433,39 @@ fun HurgeDashboardPage(
     }
     val radarGestureModifier = remember(radarCamera) {
         Modifier.pointerInput(radarCamera) {
-            detectDragGestures(
-                onDragStart = { radarCamera.startDrag() },
-                onDragEnd = { radarCamera.endDrag() },
-                onDragCancel = { radarCamera.endDrag() },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    radarCamera.dragBy(dragAmount.x, dragAmount.y)
-                },
-            )
+            val tracker = VelocityTracker()
+            var trackedPointer: PointerId? = null
+            try {
+                detectDragGestures(
+                    orientationLock = null,
+                    onDragStart = { down, _, _ ->
+                        tracker.resetTracking()
+                        trackedPointer = down.id
+                        tracker.addPointerInputChange(down)
+                        radarCamera.startDrag()
+                    },
+                    onDragEnd = { change ->
+                        if (change.id == trackedPointer) {
+                            tracker.addPointerInputChange(change)
+                            val velocity = tracker.calculateVelocity()
+                            radarCamera.endDrag(Offset(velocity.x, velocity.y))
+                        } else {
+                            radarCamera.endDrag()
+                        }
+                    },
+                    onDragCancel = { radarCamera.endDrag() },
+                    onDrag = { change, dragAmount ->
+                        if (change.id != trackedPointer) {
+                            trackedPointer = change.id
+                            tracker.resetTracking()
+                        }
+                        tracker.addPointerInputChange(change)
+                        radarCamera.dragBy(dragAmount.x, dragAmount.y)
+                    },
+                )
+            } finally {
+                if (radarCamera.isDragging) radarCamera.endDrag()
+            }
         }
     }
     val darkTheme = isInDarkTheme()
@@ -586,7 +613,7 @@ fun HurgeDashboardPage(
                                         onSelectMode = onSelectMode,
                                         onRadarGeometryChange = onRadarGeometryChange,
                                         radarGestureModifier = radarGestureModifier,
-                                        radarDimFraction = radarDimFraction,
+                                        radarDimFraction = { radarDimFraction },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
