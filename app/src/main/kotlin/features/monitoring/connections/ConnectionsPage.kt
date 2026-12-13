@@ -53,7 +53,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +64,7 @@ import app.managedReferenceRemarks
 import app.visibleManagedReference
 import coil3.compose.AsyncImage
 import features.home.destinationGeo
+import features.home.formatHomeCompactBytes
 import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.ConnectionRouteKind
 import features.monitoring.ConnectionSort
@@ -79,6 +79,8 @@ import features.monitoring.MonitoringPauseButton
 import features.monitoring.MonitoringStatusHeader
 import features.monitoring.MonitoringStatusMenu
 import features.monitoring.formatMonitoringRatePair
+import features.monitoring.totalBytes
+import features.monitoring.totalRate
 import features.monitoring.ObserveMonitoring
 import features.monitoring.buildMonitoringConnectionsFocusState
 import features.monitoring.clearDisplayedConnections
@@ -99,7 +101,6 @@ import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskExpansionIndicator
 import ui.components.AsteriskFilterChip
 import ui.components.AsteriskTopBarControls
-import ui.layout.LocalAdaptiveWindow
 import ui.layout.rememberPageGutter
 import ui.theme.AsteriskMotion
 import ui.theme.AsteriskShapeTokens
@@ -457,7 +458,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
             details = { connection ->
                 MonitoringDetailRow(
                     stringResource(R.string.monitor_connections_rate),
-                    formatConnectionRate(connection),
+                    formatConnectionTraffic(connection, showRate = true),
                 )
                 ConnectionDetails(
                     connection = connection,
@@ -678,7 +679,7 @@ private fun ConnectionAppGroupCard(
                 maxLines = 1,
                 softWrap = false,
             )
-            if (LocalAdaptiveWindow.current.supportsWideContent) Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(6.dp))
             AsteriskExpansionIndicator(
                 expanded = expanded,
                 contentDescription = stringResource(R.string.monitor_connections_app_details),
@@ -741,6 +742,7 @@ private fun ConnectionCard(
     }
     val colors = MaterialTheme.colorScheme
     val closed = detectedClosedAt != null
+    val activeRate = !closed && (connection.totalRate() ?: 0L) > 0L
     MonitoringRecordCard(
         first = first,
         last = last,
@@ -770,14 +772,17 @@ private fun ConnectionCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
                         text = listOfNotNull(
                             connection.inboundType.takeIf { it.isNotBlank() },
                             connection.network.uppercase().ifBlank { stringResource(R.string.common_unknown) },
                             formatDuration(connection.startedAtMillis, detectedClosedAt),
                         ).joinToString(" · "),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.padding(end = 8.dp),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -786,8 +791,6 @@ private fun ConnectionCard(
                     if (geo != null) {
                         Text(
                             text = geo.label(),
-                            modifier = Modifier.weight(0.9f),
-                            textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -808,9 +811,9 @@ private fun ConnectionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = formatConnectionRate(connection),
+                        text = formatConnectionTraffic(connection, activeRate),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = if (closed) colors.onSurfaceVariant else colors.primary,
+                        color = if (activeRate) colors.primary else colors.onSurfaceVariant,
                     )
                 }
             }
@@ -914,8 +917,11 @@ private fun connectionSortLabel(sort: ConnectionSort): String = stringResource(
 )
 
 @Composable
-private fun formatConnectionRate(connection: HurgeConnection): String =
-    formatMonitoringRatePair(connection.uploadBytesPerSecond, connection.downloadBytesPerSecond)
+internal fun formatConnectionTraffic(connection: HurgeConnection, showRate: Boolean): String {
+    if (showRate) return formatMonitoringRatePair(connection.uploadBytesPerSecond, connection.downloadBytesPerSecond)
+    val total = formatHomeCompactBytes(connection.totalBytes()) ?: return "—"
+    return "${total.number} ${total.unit}"
+}
 
 private fun formatDuration(startedAtMillis: Long?, endedAtMillis: Long? = null): String {
     val start = startedAtMillis ?: return "—"

@@ -344,7 +344,7 @@ private fun DnsRecordCard(
                     Text(
                         text = record.domain.ifBlank { DnsDetailUnavailable },
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

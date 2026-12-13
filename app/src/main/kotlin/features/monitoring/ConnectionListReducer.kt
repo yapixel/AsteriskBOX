@@ -111,7 +111,7 @@ private fun HurgeConnection.searchableText(): String {
     }.lowercase(Locale.ROOT)
 }
 
-private fun HurgeConnection.totalBytes(): Long {
+internal fun HurgeConnection.totalBytes(): Long {
     val upload = uploadBytes.coerceAtLeast(0L)
     val download = downloadBytes.coerceAtLeast(0L)
     return if (Long.MAX_VALUE - upload < download) Long.MAX_VALUE else upload + download

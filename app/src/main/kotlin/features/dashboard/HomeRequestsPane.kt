@@ -70,7 +70,6 @@ import app.visibleManagedReference
 import coil3.compose.AsyncImage
 import features.home.HomeUnavailableValue
 import features.home.destinationGeo
-import features.home.formatHomeCompactBytes
 import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.ConnectionRouteKind
 import features.monitoring.ConnectionSort
@@ -79,13 +78,14 @@ import features.monitoring.MonitoringValueRow
 import features.monitoring.ObserveMonitoring
 import features.monitoring.HurgeConnection
 import features.monitoring.discardDisplayedConnection
-import features.monitoring.formatMonitoringRatePair
+import features.monitoring.totalRate
 import features.monitoring.reduceConnections
 import features.monitoring.resolveDisplayedConnections
 import features.monitoring.resolvedConnectionRoute
 import features.monitoring.connections.ConnectionAppIdentity
 import features.monitoring.connections.ConnectionAppResolver
 import features.monitoring.connections.connectionPolicyChainReferenceLabels
+import features.monitoring.connections.formatConnectionTraffic
 import features.monitoring.network.countryCodeToEmoji
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -614,14 +614,8 @@ private fun HomeRequestRow(
         ConnectionRouteKind.Direct -> if (darkTheme) Color(0xFF4BB870) else Color(0xFF2FA55A)
         null -> colorScheme.onSurfaceVariant
     }
-    val hasActiveRate = (connection.uploadBytesPerSecond ?: 0L) > 0L || (connection.downloadBytesPerSecond ?: 0L) > 0L
-    val trafficText = if (hasActiveRate) {
-        formatMonitoringRatePair(connection.uploadBytesPerSecond, connection.downloadBytesPerSecond)
-    } else {
-        formatHomeCompactBytes(connection.uploadBytes + connection.downloadBytes)
-            ?.let { "${it.number} ${it.unit}" }
-            ?: HomeUnavailableValue
-    }
+    val hasActiveRate = (connection.totalRate() ?: 0L) > 0L
+    val trafficText = formatConnectionTraffic(connection, hasActiveRate)
 
     Row(
         modifier = Modifier
