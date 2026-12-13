@@ -46,7 +46,6 @@ import features.monitoring.dns.dnsStatusLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import system.ANDROID_APP_ICON_SIZE_DP
-import ui.components.AsteriskCodeCopyButton
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskFilterChip
 import ui.icons.AsteriskIcons as Icons
@@ -216,7 +215,6 @@ private fun DnsDetailContent(
     MonitoringDetailRow(
         label = stringResource(R.string.monitor_dns_detail_domain),
         value = record.domain,
-        trailing = { AsteriskCodeCopyButton { record.domain } },
     )
     record.recordType?.let {
         MonitoringDetailRow(
@@ -287,7 +285,6 @@ private fun DnsDetailContent(
         MonitoringDetailRow(
             label = stringResource(R.string.monitor_dns_detail_answers),
             value = answers,
-            trailing = { AsteriskCodeCopyButton { answers } },
         )
     }
 }

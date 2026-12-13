@@ -3,7 +3,6 @@
 
 package features.monitoring.network
 
-import android.content.ClipData
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -41,8 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +49,7 @@ import app.LocalAppStateStore
 import app.R
 import app.collectAppState
 import engine.honk.runtime.HonkDatapathDiagnostics
+import features.monitoring.CopyableMonitoringValue
 import features.monitoring.MonitoringIntent
 import features.monitoring.MonitoringScaffold
 import features.monitoring.MonitoringSectionCard
@@ -76,24 +73,14 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
     val datapathDiagnostics by services.honkRuntime.datapathDiagnostics.collectAsState()
     val tailscaleStatus by services.honkRuntime.tailscaleStatus.collectAsState()
     val statusGeneration by services.proxyEngine.statusWatchGeneration.collectAsState()
-    val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val pageSessionId = rememberSaveable { UUID.randomUUID().toString() }
-    val copiedMessage = stringResource(R.string.common_copied)
     ObserveMonitoring(MonitoringIntent.Network, pageSessionId)
 
     LaunchedEffect(appState.proxyRunning, runtimeStatus.coreRunning, runtimeStatus.apiReady, statusGeneration) {
         if (appState.proxyRunning && runtimeStatus.coreRunning && runtimeStatus.apiReady) {
             services.honkRuntime.refreshDatapathDiagnostics(detail = "deep")
             services.honkRuntime.refreshTailscaleStatus()
-        }
-    }
-
-    fun copy(label: String, value: String) {
-        if (value.isBlank()) return
-        scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, value)))
-            services.tipNotifier.show(copiedMessage)
         }
     }
 
@@ -148,7 +135,6 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
                                     cloudflareResult = if (isIpv4) network.publicProbe.cloudflareIpv4 else network.publicProbe.cloudflareIpv6,
                                     refreshing = familyRefreshing,
                                     retryEnabled = !network.publicProbe.refreshing,
-                                    onCopy = ::copy,
                                     onRetry = { services.monitoring.refreshPublicNetworkProbe(family) },
                                 )
                             }
@@ -162,27 +148,22 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
                         CopyableRows(
                             label = stringResource(R.string.monitor_network_local_ipv4),
                             values = network.local.ipv4Addresses,
-                            onCopy = ::copy,
                         )
                         CopyableRows(
                             label = stringResource(R.string.monitor_network_local_ipv6),
                             values = network.local.ipv6Addresses,
-                            onCopy = ::copy,
                         )
                         CopyableRows(
                             label = stringResource(R.string.monitor_network_gateway),
                             values = network.local.gateways,
-                            onCopy = ::copy,
                         )
                         CopyableRows(
                             label = stringResource(R.string.monitor_network_dns),
                             values = network.local.dnsServers,
-                            onCopy = ::copy,
                         )
                         CopyableRows(
                             label = stringResource(R.string.monitor_network_interface),
                             values = listOfNotNull(network.local.interfaceName.takeIf { it.isNotBlank() }),
-                            onCopy = ::copy,
                         )
                     }
                 }
@@ -202,7 +183,6 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
                 TailscaleStatusCard(
                     running = appState.proxyRunning && runtimeStatus.coreRunning,
                     status = tailscaleStatus,
-                    onCopy = ::copy,
                     onRefresh = {
                         scope.launch {
                             services.honkRuntime.refreshTailscaleStatus()
@@ -238,7 +218,6 @@ internal fun NetworkMonitorPage(padding: PaddingValues) {
 private fun TailscaleStatusCard(
     running: Boolean,
     status: engine.honk.runtime.HonkTailscaleStatusResponse?,
-    onCopy: (String, String) -> Unit,
     onRefresh: () -> Unit,
     onSelectExitNode: (String, String?) -> Unit,
 ) {
@@ -307,7 +286,6 @@ private fun TailscaleStatusCard(
                         CopyableRows(
                             label = stringResource(R.string.monitor_tailscale_self_ips),
                             values = selfIps,
-                            onCopy = onCopy,
                         )
                     }
                     var exitNodeMenuExpanded by remember(name) { mutableStateOf(false) }
@@ -543,7 +521,6 @@ private fun PublicAddressFamilyCard(
     cloudflareResult: PublicAddressProbeResult,
     refreshing: Boolean,
     retryEnabled: Boolean,
-    onCopy: (String, String) -> Unit,
     onRetry: () -> Unit,
 ) {
     val familyLabel = stringResource(
@@ -594,7 +571,6 @@ private fun PublicAddressFamilyCard(
                 title = stringResource(R.string.monitor_network_probe_general),
                 result = displayed.general,
                 family = family,
-                onCopy = { onCopy(familyLabel, it) },
             )
 
             HorizontalDivider(
@@ -605,7 +581,6 @@ private fun PublicAddressFamilyCard(
                 title = stringResource(R.string.monitor_network_probe_cloudflare),
                 result = displayed.cloudflare,
                 family = family,
-                onCopy = { onCopy(familyLabel, it) },
             )
         }
     }
@@ -619,11 +594,10 @@ private fun PublicAddressSection(
     title: String,
     result: PublicAddressProbeResult,
     family: AddressFamily,
-    onCopy: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ProbeSectionTitle(title)
-        PublicAddressValues(result, family, onCopy)
+        PublicAddressValues(result, family)
     }
 }
 
@@ -640,7 +614,6 @@ private fun ProbeSectionTitle(title: String) {
 private fun PublicAddressValues(
     result: PublicAddressProbeResult,
     family: AddressFamily,
-    onCopy: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -660,7 +633,6 @@ private fun PublicAddressValues(
             CopyableProbeText(
                 result.address,
                 typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, color = scheme.onSurface),
-                onCopy,
             )
         }
         val location = result.locationSummary(formatCloudflareColo(result.colo)).ifBlank { result.countryCode }
@@ -668,12 +640,11 @@ private fun PublicAddressValues(
         CopyableProbeText(
             location,
             typography.bodyMedium.copy(color = scheme.primary),
-            onCopy,
             label = listOf(flag, location).filter(String::isNotBlank).joinToString(" "),
         )
         val detailStyle = typography.bodyMedium.copy(color = scheme.onSurfaceVariant)
-        CopyableProbeText(result.asn, detailStyle, onCopy)
-        CopyableProbeText(result.isp, detailStyle, onCopy)
+        CopyableProbeText(result.asn, detailStyle)
+        CopyableProbeText(result.isp, detailStyle)
         if (result.warp.equals("on", ignoreCase = true)) {
             Text("WARP", style = detailStyle)
         }
@@ -698,43 +669,29 @@ private fun PublicAddressValues(
 private fun CopyableProbeText(
     value: String,
     style: TextStyle,
-    onCopy: (String) -> Unit,
     label: String = value,
 ) {
     if (value.isBlank()) return
-    Text(
-        text = label,
-        modifier = Modifier.clickable(
-            onClickLabel = stringResource(R.string.monitor_copy_value),
-            onClick = { onCopy(value) },
-        ),
-        style = style,
-    )
+    CopyableMonitoringValue(value) {
+        Text(text = label, style = style)
+    }
 }
 
 @Composable
-private fun CopyableRows(label: String, values: List<String>, onCopy: (String, String) -> Unit) {
+private fun CopyableRows(label: String, values: List<String>) {
     if (values.isEmpty()) {
-        MonitoringValueRow(
-            label = label,
-            value = "—",
-            verticalAlignment = Alignment.CenterVertically,
-            trailing = { Spacer(Modifier.size(48.dp)) },
-        )
+        MonitoringValueRow(label = label, value = "—", verticalAlignment = Alignment.CenterVertically)
     } else {
         values.forEach { value ->
-            MonitoringValueRow(
-                label = label,
-                value = value,
-                monospace = true,
-                valueMaxLines = Int.MAX_VALUE,
-                verticalAlignment = Alignment.CenterVertically,
-                trailing = {
-                    IconButton(onClick = { onCopy(label, value) }) {
-                        Icon(Icons.Rounded.ContentCopy, stringResource(R.string.monitor_copy_value))
-                    }
-                },
-            )
+            CopyableMonitoringValue(value) {
+                MonitoringValueRow(
+                    label = label,
+                    value = value,
+                    monospace = true,
+                    valueMaxLines = Int.MAX_VALUE,
+                    verticalAlignment = Alignment.CenterVertically,
+                )
+            }
         }
     }
 }

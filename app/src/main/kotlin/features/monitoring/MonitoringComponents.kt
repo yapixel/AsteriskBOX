@@ -3,6 +3,8 @@
 
 package features.monitoring
 
+import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Card
@@ -28,15 +31,20 @@ import ui.components.AsteriskScaffold
 import ui.components.AsteriskTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.LocalAppServices
 import app.LocalNavigator
 import app.R
+import kotlinx.coroutines.launch
+import ui.clipboard.setPlainText
 import ui.components.AsteriskStatusCard
 import ui.components.AsteriskDropdownAnchor
 import ui.components.AsteriskStatusCardHeader
@@ -179,6 +187,29 @@ internal fun MonitoringStatusHeader(
             )
             metrics()
         }
+    }
+}
+
+@Composable
+internal fun CopyableMonitoringValue(value: String, content: @Composable () -> Unit) {
+    if (value.isBlank() || value == "—") {
+        content()
+        return
+    }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val notifier = LocalAppServices.current.tipNotifier
+    val copied = stringResource(R.string.common_copied)
+    val copyLabel = stringResource(R.string.monitor_copy_value)
+    Box(
+        Modifier.fillMaxWidth().clickable(onClickLabel = copyLabel) {
+            scope.launch {
+                clipboard.setPlainText(value)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) notifier.show(copied)
+            }
+        },
+    ) {
+        SelectionContainer(content = content)
     }
 }
 

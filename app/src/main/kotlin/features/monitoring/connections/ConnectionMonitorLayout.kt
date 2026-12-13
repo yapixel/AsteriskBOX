@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.R
 import ui.components.AsteriskExpressiveCard
 import ui.components.AsteriskModalBottomSheet
+import features.monitoring.CopyableMonitoringValue
 import features.monitoring.MonitoringValueRow
 import ui.icons.AsteriskIcons as Icons
 import ui.layout.LocalAdaptiveWindow
@@ -227,13 +228,28 @@ internal fun MonitoringDetailRow(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    address: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    MonitoringValueRow(
-        label = label,
-        value = value,
-        modifier = modifier,
-        valueMaxLines = Int.MAX_VALUE,
-        trailing = trailing,
-    )
+    if (value.isBlank()) return
+    if (trailing != null) {
+        MonitoringValueRow(
+            label = label,
+            value = value,
+            modifier = modifier,
+            monospace = address,
+            valueMaxLines = Int.MAX_VALUE,
+            trailing = trailing,
+        )
+    } else {
+        CopyableMonitoringValue(value) {
+            MonitoringValueRow(
+                label = label,
+                value = value,
+                modifier = modifier,
+                monospace = address,
+                valueMaxLines = Int.MAX_VALUE,
+            )
+        }
+    }
 }

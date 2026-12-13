@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -79,7 +78,6 @@ import features.monitoring.MonitoringMenuGroupHeader
 import features.monitoring.MonitoringPauseButton
 import features.monitoring.MonitoringStatusHeader
 import features.monitoring.MonitoringStatusMenu
-import features.monitoring.MonitoringValueRow
 import features.monitoring.formatMonitoringRatePair
 import features.monitoring.ObserveMonitoring
 import features.monitoring.buildMonitoringConnectionsFocusState
@@ -97,7 +95,6 @@ import system.ANDROID_APP_ICON_SIZE_DP
 import system.ProxyAppIconRequest
 import ui.components.AsteriskActionButton
 import ui.components.AsteriskCancelButton
-import ui.components.AsteriskCodeCopyButton
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskExpansionIndicator
 import ui.components.AsteriskFilterChip
@@ -444,7 +441,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                                             connection = row.connection,
                                             first = appRows.getOrNull(index - 1) !is ConnectionAppRow.Link,
                                             last = appRows.getOrNull(index + 1) !is ConnectionAppRow.Link,
-                                            modifier = modifier.then(NestedConnectionModifier),
+                                            modifier = modifier,
                                         )
                                     }
                                 }
@@ -834,37 +831,35 @@ private fun ConnectionDetails(
     detectedClosedAt: Long?,
 ) {
     detectedClosedAt?.let { time ->
-        DetailRow(
+        MonitoringDetailRow(
             stringResource(R.string.monitor_connections_closed_time),
             java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
         )
     }
-    DetailRow(stringResource(R.string.monitor_connections_source), connection.sourceAddress, address = true)
-    DetailRow(stringResource(R.string.monitor_connections_inbound), connection.inboundType)
-    DetailRow(stringResource(R.string.monitor_connections_target), connection.destinationAddress, address = true)
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_source), connection.sourceAddress, address = true)
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_inbound), connection.inboundType)
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_target), connection.destinationAddress, address = true)
     val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
         connection.destinationGeo()
     }
     geo?.let {
-        DetailRow(
+        MonitoringDetailRow(
             stringResource(R.string.monitor_connections_location),
             it.label(),
         )
     }
-    DetailRow(stringResource(R.string.monitor_connections_process), connection.process, copyable = true)
-    DetailRow(stringResource(R.string.monitor_connections_network), connection.network.uppercase())
-    DetailRow(
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_process), connection.process)
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_network), connection.network.uppercase())
+    MonitoringDetailRow(
         stringResource(R.string.monitor_connections_rule),
         connection.rule,
-        copyable = true,
     )
-    DetailRow(
+    MonitoringDetailRow(
         stringResource(R.string.monitor_connections_chain),
         policyChain,
-        copyable = true,
     )
-    DetailRow(stringResource(R.string.monitor_connections_download), connection.downloadBytes.toReadableBytes())
-    DetailRow(stringResource(R.string.monitor_connections_upload), connection.uploadBytes.toReadableBytes())
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_download), connection.downloadBytes.toReadableBytes())
+    MonitoringDetailRow(stringResource(R.string.monitor_connections_upload), connection.uploadBytes.toReadableBytes())
 }
 
 // The core reports the final outbound first, followed by its enclosing groups.
@@ -874,22 +869,6 @@ private fun connectionPolicyChain(
     unavailableLabel: String,
 ): String = connection.chains.asReversed().joinToString(" → ") { chain ->
     visibleManagedReference(chain, referenceLabels, unavailableLabel)
-}
-
-@Composable
-private fun DetailRow(label: String, value: String, address: Boolean = false, copyable: Boolean = address) {
-    if (value.isBlank()) return
-    SelectionContainer {
-        MonitoringValueRow(
-            label = label,
-            value = value,
-            monospace = address,
-            valueMaxLines = Int.MAX_VALUE,
-            trailing = if (copyable) {
-                { AsteriskCodeCopyButton { value } }
-            } else null,
-        )
-    }
 }
 
 @Composable
@@ -945,9 +924,6 @@ private fun formatDuration(startedAtMillis: Long?, endedAtMillis: Long? = null):
 }
 
 private val ContentWidthModifier = Modifier.widthIn(max = ConnectionMonitorContentMaxWidth).fillMaxWidth()
-
-/** Inset applied to the connections listed under their application. */
-private val NestedConnectionModifier = Modifier.padding(start = 12.dp)
 
 private fun Set<String>.toggleAppGroup(key: String): Set<String> =
     if (key in this) this - key else this + key
