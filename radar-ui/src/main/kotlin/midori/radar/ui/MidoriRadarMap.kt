@@ -1877,8 +1877,10 @@ private class RadarTwilight {
     private val bounds = RectF()
     private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     private val nightAlpha = FloatArray(256) { i ->
-        val t = i / 255f
-        255f * t * t * (3f - 2f * t)
+        // Center the main transition on the horizon (+4° to -4°), fading into night at -8°.
+        val horizon = (i / 170f).coerceAtMost(1f)
+        val dusk = i / 255f
+        255f * (0.6f * horizon * horizon * (3f - 2f * horizon) + 0.4f * dusk * dusk * (3f - 2f * dusk))
     }
     private var minute = Long.MIN_VALUE
     private var sunLongitude = 0f
@@ -1909,8 +1911,7 @@ private class RadarTwilight {
             val edge = grid[j + 3]
             if (edge == 0f) continue
             val sinAltitude = grid[j] * east + grid[j + 1] * south + grid[j + 2] * up
-            // Ease from daylight at +8 degrees to full night at -16 degrees.
-            val alpha = nightAlpha[((0.139f - sinAltitude) * 615f).toInt().coerceIn(0, 255)]
+            val alpha = nightAlpha[(85f - sinAltitude * 1220f).toInt().coerceIn(0, 255)]
             pixels[i] = 0x0A1037 or ((alpha * edge).roundToInt() shl 24)
         }
         mask.setPixels(pixels, 0, TwilightSize, 0, 0, TwilightSize, TwilightSize)
