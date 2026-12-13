@@ -455,7 +455,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                 }
             },
             details = { connection ->
-                DetailRow(
+                MonitoringDetailRow(
                     stringResource(R.string.monitor_connections_rate),
                     formatConnectionRate(connection),
                 )
