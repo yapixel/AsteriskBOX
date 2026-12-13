@@ -726,6 +726,8 @@ private fun CopyableRows(label: String, values: List<String>, onCopy: (String, S
             MonitoringValueRow(
                 label = label,
                 value = value,
+                monospace = true,
+                valueMaxLines = Int.MAX_VALUE,
                 verticalAlignment = Alignment.CenterVertically,
                 trailing = {
                     IconButton(onClick = { onCopy(label, value) }) {

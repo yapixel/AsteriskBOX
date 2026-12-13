@@ -26,7 +26,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.R
@@ -49,6 +56,7 @@ import ui.layout.LocalAdaptiveWindow
 import ui.layout.pageListPadding
 import ui.layout.pageReadableWidth
 import ui.theme.AsteriskMotion
+import ui.theme.AsteriskShapeTokens
 
 internal val ConnectionMonitorContentMaxWidth = 960.dp
 private val ConnectionMonitorPageMaxWidth = 1260.dp
@@ -147,12 +155,40 @@ internal fun <T : Any> MonitoringRecordList(
                 modifier = modifier.pageReadableWidth(listWidth),
                 state = state,
                 contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content,
             )
         },
         details = details,
     )
+}
+
+@Composable
+internal fun MonitoringRecordCard(
+    first: Boolean,
+    last: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dividerStart: Dp = 16.dp,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val top = if (first) AsteriskShapeTokens.InnerContainerRadius else 0.dp
+    val bottom = if (last) AsteriskShapeTokens.InnerContainerRadius else 0.dp
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().semantics { this.selected = selected },
+        shape = RoundedCornerShape(top, top, bottom, bottom),
+        colors = CardDefaults.cardColors(containerColor = if (selected) colors.primaryContainer else colors.surfaceContainerLow),
+    ) {
+        content()
+        if (!last) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = dividerStart, end = 16.dp),
+                color = colors.outlineVariant.copy(alpha = 0.45f),
+            )
+        }
+    }
 }
 
 @Composable

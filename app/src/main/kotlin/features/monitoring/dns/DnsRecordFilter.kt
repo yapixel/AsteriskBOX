@@ -26,21 +26,22 @@ private fun DnsRecord.matchesDnsFilter(filter: DnsRecordFilter?): Boolean = when
     null -> true
     DnsRecordFilter.Direct -> route == DnsRoute.Direct
     DnsRecordFilter.Proxy -> route == DnsRoute.Proxy
-    DnsRecordFilter.A -> event.qtype == 1
-    DnsRecordFilter.AAAA -> event.qtype == 28
+    DnsRecordFilter.A -> event.qtype == 1 || (event.qtype == 0 && event.answers.any { it.type == 1 })
+    DnsRecordFilter.AAAA -> event.qtype == 28 || (event.qtype == 0 && event.answers.any { it.type == 28 })
     DnsRecordFilter.HttpsOrSvcb -> event.qtype == 64 || event.qtype == 65
 }
 
 private fun DnsRecord.matchesDnsQuery(term: String): Boolean {
     if (term.isEmpty()) return true
     return domain.contains(term, ignoreCase = true) ||
-        recordType.contains(term, ignoreCase = true) ||
+        recordType?.contains(term, ignoreCase = true) == true ||
         upstream.contains(term, ignoreCase = true) ||
         app.contains(term, ignoreCase = true) ||
         appPackage.contains(term, ignoreCase = true) ||
         event.uid?.toString()?.contains(term) == true ||
         event.outboundTag?.contains(term, ignoreCase = true) == true ||
-        event.answers.any { it.data.contains(term, ignoreCase = true) }
+        event.rcode?.let { dnsRcodeLabel(it).contains(term, ignoreCase = true) } == true ||
+        event.answers.any { it.name.contains(term, ignoreCase = true) || it.data.contains(term, ignoreCase = true) }
 }
 
 internal fun filterDnsRecords(

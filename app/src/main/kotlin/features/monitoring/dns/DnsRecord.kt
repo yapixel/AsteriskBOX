@@ -19,7 +19,11 @@ internal data class DnsRecord(
 ) {
     val timestampMillis: Long get() = event.time
     val domain: String get() = event.qname
-    val recordType: String get() = dnsTypeLabel(event.qtype)
+    val recordType: String? = when {
+        event.qtype != 0 -> dnsTypeLabel(event.qtype)
+        event.answers.any { it.type == 1 } && event.answers.any { it.type == 28 } -> "A / AAAA"
+        else -> null
+    }
     val upstream: String get() = event.upstream.orEmpty()
     val elapsedMillis: Long get() = event.delay
     val cached: Boolean get() = event.answerSource == "cache"

@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,11 +53,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.LocalAppServices
 import app.LocalAppStateStore
 import app.R
@@ -95,10 +97,10 @@ import system.ANDROID_APP_ICON_SIZE_DP
 import system.ProxyAppIconRequest
 import ui.components.AsteriskActionButton
 import ui.components.AsteriskCancelButton
+import ui.components.AsteriskCodeCopyButton
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskExpansionIndicator
 import ui.components.AsteriskFilterChip
-import ui.components.AsteriskSelectionCard
 import ui.components.AsteriskTopBarControls
 import ui.layout.LocalAdaptiveWindow
 import ui.layout.rememberPageGutter
@@ -133,7 +135,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
     var dnsQuery by rememberSaveable { mutableStateOf("") }
     var dnsFilter by rememberSaveable { mutableStateOf<DnsRecordFilter?>(null) }
     var selectedDnsUpstream by rememberSaveable { mutableStateOf<String?>(null) }
-    val dnsListState = rememberLazyListState()
+    val dnsListState = key(dnsFilter, dnsQuery, selectedDnsUpstream) { rememberLazyListState() }
     val dnsAvailable by services.monitoring.dnsAvailable.collectAsState(initial = null)
     val tabs = remember(dnsAvailable) {
         ConnectionMonitorTab.entries.filter { it != ConnectionMonitorTab.Dns || dnsAvailable == true }
@@ -200,7 +202,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
     }
     ObserveMonitoring(if (showDns) MonitoringIntent.Dns else MonitoringIntent.Connections)
     val dnsState = if (showDns && appState.proxyRunning) {
-        val dns = frozenDns ?: services.monitoring.dns.collectAsState().value
+        val dns = frozenDns ?: services.monitoring.dns.collectAsStateWithLifecycle().value
         if (dns.status == ConnectionMonitorStatus.ServiceStopped) {
             MonitoringDnsSummary(status = ConnectionMonitorStatus.Loading)
         } else dns
@@ -269,6 +271,8 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
     @Composable
     fun ConnectionCardItem(
         connection: HurgeConnection,
+        first: Boolean,
+        last: Boolean,
         modifier: Modifier = Modifier,
     ) {
         val app = if (tab.routeFilter != null) {
@@ -283,6 +287,8 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
             connection = connection,
             connectionRefreshMillis = connectionRefreshMillis,
             app = app,
+            first = first,
+            last = last,
             iconSizePx = iconSizePx,
             selected = selectedId == connection.id,
             onOpen = {
@@ -358,7 +364,6 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                         end = horizontalPadding,
                         bottom = contentPadding.calculateBottomPadding() + 20.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     item("status") {
@@ -402,7 +407,8 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                         }
                         visibleConnections.isEmpty() -> item("empty") {
                             StatusCard(
-                                if (query.isBlank() && tab.routeFilter == null) {
+                                empty = true,
+                                message = if (query.isBlank() && tab.routeFilter == null) {
                                     stringResource(
                                         if (showClosed) R.string.monitor_connections_closed_empty
                                         else R.string.monitor_connections_empty,
@@ -415,9 +421,10 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                         else -> {
                             if (displayedConnections.stale) item("stale") {
                                 StatusCard(stringResource(R.string.monitor_data_stale))
+                                Spacer(Modifier.size(8.dp))
                             }
                             if (tab == ConnectionMonitorTab.App) {
-                                items(appRows, key = ConnectionAppRow::key) { row ->
+                                itemsIndexed(appRows, key = { _, row -> row.key }) { index, row ->
                                     val modifier = Modifier.animateItem(
                                         fadeInSpec = AsteriskMotion.effects(),
                                         placementSpec = AsteriskMotion.spatial(),
@@ -435,13 +442,15 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                                         )
                                         is ConnectionAppRow.Link -> ConnectionCardItem(
                                             connection = row.connection,
+                                            first = appRows.getOrNull(index - 1) !is ConnectionAppRow.Link,
+                                            last = appRows.getOrNull(index + 1) !is ConnectionAppRow.Link,
                                             modifier = modifier.then(NestedConnectionModifier),
                                         )
                                     }
                                 }
                             } else {
-                                items(visibleConnections, key = HurgeConnection::id) { connection ->
-                                    ConnectionCardItem(connection)
+                                itemsIndexed(visibleConnections, key = { _, connection -> connection.id }) { index, connection ->
+                                    ConnectionCardItem(connection, first = index == 0, last = index == visibleConnections.lastIndex)
                                 }
                             }
                         }
@@ -537,7 +546,7 @@ private fun ConnectionsMonitorStatus(
         title = stringResource(R.string.monitor_connections_total),
         value = state.activeCount?.toString() ?: "—",
         summary = summary,
-        modifier = ContentWidthModifier,
+        modifier = ContentWidthModifier.padding(bottom = 8.dp),
         statusRowOffset = 4.dp,
         titleActionWidth = 96.dp,
         titleAction = { actionsModifier ->
@@ -630,10 +639,10 @@ private fun ConnectionAppGroupCard(
     )
     Card(
         onClick = onToggle,
-        modifier = ContentWidthModifier.then(modifier),
+        modifier = ContentWidthModifier.then(modifier).padding(vertical = 4.dp),
         // One step above the connection cards so a group header reads as their parent.
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 12.dp),
@@ -717,6 +726,8 @@ private fun ConnectionCard(
     connection: HurgeConnection,
     connectionRefreshMillis: Long,
     app: ConnectionAppIdentity?,
+    first: Boolean,
+    last: Boolean,
     iconSizePx: Int,
     selected: Boolean,
     onOpen: () -> Unit,
@@ -731,14 +742,18 @@ private fun ConnectionCard(
     val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
         connection.destinationGeo()
     }
-    AsteriskSelectionCard(
+    val colors = MaterialTheme.colorScheme
+    val closed = detectedClosedAt != null
+    MonitoringRecordCard(
+        first = first,
+        last = last,
         selected = selected,
         onClick = onOpen,
-        modifier = ContentWidthModifier.then(modifier).semantics { this.selected = selected },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = ContentWidthModifier.then(modifier),
+        dividerStart = if (app == null) 16.dp else (28 + ANDROID_APP_ICON_SIZE_DP).dp,
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = if (closed) 16.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (app != null) {
@@ -749,49 +764,63 @@ private fun ConnectionCard(
                 )
                 Spacer(Modifier.width(12.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = connection.destinationAddress.ifBlank { stringResource(R.string.common_unknown) },
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = if (closed) colors.onSurfaceVariant else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = listOfNotNull(
-                        connection.inboundType.takeIf { it.isNotBlank() },
-                        connection.network.uppercase().ifBlank { stringResource(R.string.common_unknown) },
-                        formatDuration(connection.startedAtMillis, detectedClosedAt),
-                        geo?.label(),
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val routing = policyChain.ifBlank { connection.rule }
-                if (routing.isNotBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = routing,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = listOfNotNull(
+                            connection.inboundType.takeIf { it.isNotBlank() },
+                            connection.network.uppercase().ifBlank { stringResource(R.string.common_unknown) },
+                            formatDuration(connection.startedAtMillis, detectedClosedAt),
+                        ).joinToString(" · "),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (geo != null) {
+                        Text(
+                            text = geo.label(),
+                            modifier = Modifier.weight(0.9f),
+                            textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Text(
-                    text = formatConnectionRate(connection),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = policyChain.ifBlank { connection.rule },
+                        modifier = Modifier.padding(end = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = formatConnectionRate(connection),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = if (closed) colors.onSurfaceVariant else colors.primary,
+                    )
+                }
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.monitor_connections_details),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            IconButton(onClick = onClose, enabled = closeEnabled) {
-                Icon(Icons.Rounded.LinkOff, stringResource(R.string.monitor_connections_close_one))
+            if (!closed) {
+                IconButton(onClick = onClose, enabled = closeEnabled) {
+                    Icon(Icons.Rounded.LinkOff, stringResource(R.string.monitor_connections_close_one), Modifier.size(20.dp))
+                }
             }
         }
     }
@@ -810,9 +839,9 @@ private fun ConnectionDetails(
             java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
         )
     }
-    DetailRow(stringResource(R.string.monitor_connections_source), connection.sourceAddress)
+    DetailRow(stringResource(R.string.monitor_connections_source), connection.sourceAddress, address = true)
     DetailRow(stringResource(R.string.monitor_connections_inbound), connection.inboundType)
-    DetailRow(stringResource(R.string.monitor_connections_target), connection.destinationAddress)
+    DetailRow(stringResource(R.string.monitor_connections_target), connection.destinationAddress, address = true)
     val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
         connection.destinationGeo()
     }
@@ -822,15 +851,17 @@ private fun ConnectionDetails(
             it.label(),
         )
     }
-    DetailRow(stringResource(R.string.monitor_connections_process), connection.process)
+    DetailRow(stringResource(R.string.monitor_connections_process), connection.process, copyable = true)
     DetailRow(stringResource(R.string.monitor_connections_network), connection.network.uppercase())
     DetailRow(
         stringResource(R.string.monitor_connections_rule),
         connection.rule,
+        copyable = true,
     )
     DetailRow(
         stringResource(R.string.monitor_connections_chain),
         policyChain,
+        copyable = true,
     )
     DetailRow(stringResource(R.string.monitor_connections_download), connection.downloadBytes.toReadableBytes())
     DetailRow(stringResource(R.string.monitor_connections_upload), connection.uploadBytes.toReadableBytes())
@@ -846,13 +877,23 @@ private fun connectionPolicyChain(
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
+private fun DetailRow(label: String, value: String, address: Boolean = false, copyable: Boolean = address) {
     if (value.isBlank()) return
-    MonitoringValueRow(label, value)
+    SelectionContainer {
+        MonitoringValueRow(
+            label = label,
+            value = value,
+            monospace = address,
+            valueMaxLines = Int.MAX_VALUE,
+            trailing = if (copyable) {
+                { AsteriskCodeCopyButton { value } }
+            } else null,
+        )
+    }
 }
 
 @Composable
-internal fun StatusCard(message: String, loading: Boolean = false) {
+internal fun StatusCard(message: String, loading: Boolean = false, empty: Boolean = false) {
     Card(
         modifier = ContentWidthModifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -862,8 +903,14 @@ internal fun StatusCard(message: String, loading: Boolean = false) {
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (loading) CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp))
-            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (empty) {
+                Icon(Icons.AutoMirrored.Rounded.AltRoute, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+            } else if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

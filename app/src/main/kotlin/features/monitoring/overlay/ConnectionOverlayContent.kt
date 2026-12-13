@@ -930,7 +930,7 @@ private fun OverlayDnsRanking(
 @Composable
 private fun OverlayDnsDetails(record: DnsRecord) {
     OverlayDetailContent {
-        OverlayDetailValue(R.string.monitor_dns_detail_type, record.recordType)
+        record.recordType?.let { OverlayDetailValue(R.string.monitor_dns_detail_type, it) }
         OverlayDetailValue(R.string.monitor_dns_detail_status, dnsStatusLabel(record))
         record.event.rcode?.let { OverlayDetailValue(R.string.monitor_dns_detail_rcode, dnsRcodeLabel(it)) }
         OverlayDetailValue(R.string.monitor_dns_detail_delay, stringResource(R.string.monitor_dns_elapsed, record.elapsedMillis))

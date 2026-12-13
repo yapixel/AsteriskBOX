@@ -58,7 +58,13 @@ internal class DnsMonitorCollector(context: Context) {
                     },
                 )
             }
-            if (current == null || !current.connected) return@targetChanged
+            if (current == null) return@targetChanged
+            if (!current.connected) {
+                mutableState.update {
+                    it.copy(status = if (it.records.isEmpty()) ConnectionMonitorStatus.Loading else ConnectionMonitorStatus.Error)
+                }
+                return@targetChanged
+            }
 
             val appLookup = MonitoringAppLookup(applicationContext, cacheLimit = MaxRecords)
             val records = ArrayDeque<DnsRecord>(MaxRecords).apply {

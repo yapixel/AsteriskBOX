@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -181,7 +182,7 @@ private fun ResourceMetricCard(
         Column {
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(10.dp))
@@ -197,19 +198,26 @@ private fun ResourceMetricPlot(
     color: Color,
 ) {
     if (amplitudes.all { value -> value.isNaN() }) {
-        Text(
-            stringResource(R.string.monitor_no_samples),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Box(Modifier.fillMaxWidth().height(ResourceChartHeight), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(R.string.monitor_no_samples),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         return
     }
+    val guide = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
     Row(modifier = Modifier.fillMaxWidth().height(ResourceChartHeight)) {
         Canvas(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
         ) {
+            for (step in 1..4) {
+                val y = size.height * step / 4
+                drawLine(guide, Offset(0f, y), Offset(size.width, y))
+            }
             drawSmoothAreaLine(
                 values = amplitudes,
                 color = color,
@@ -238,7 +246,7 @@ private fun ResourceAxisLabel(text: String?) {
     if (text == null) return
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
     )

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,8 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,9 +45,10 @@ import features.monitoring.dns.dnsRcodeLabel
 import features.monitoring.dns.dnsStatusLabel
 import java.text.SimpleDateFormat
 import java.util.Date
+import system.ANDROID_APP_ICON_SIZE_DP
+import ui.components.AsteriskCodeCopyButton
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskFilterChip
-import ui.components.AsteriskSelectionCard
 import ui.icons.AsteriskIcons as Icons
 
 @Composable
@@ -109,7 +108,7 @@ internal fun DnsMonitorContent(
                 item("dns-loading") { StatusCard(stringResource(R.string.monitor_loading), loading = true) }
                 return@MonitoringRecordList
             }
-            ConnectionMonitorStatus.Error -> {
+            ConnectionMonitorStatus.Error -> if (records.isEmpty()) {
                 item("dns-error") {
                     StatusCard(error.ifBlank { stringResource(R.string.monitor_data_unavailable) })
                 }
@@ -120,8 +119,9 @@ internal fun DnsMonitorContent(
         item("dns-summary") {
             MonitoringStatusHeader(
                 title = stringResource(R.string.monitor_dns_count),
-                value = records.size.toString(),
-                summary = null,
+                value = visibleRecords?.size?.toString() ?: DnsDetailUnavailable,
+                summary = if (status == ConnectionMonitorStatus.Error) stringResource(R.string.monitor_data_stale) else null,
+                modifier = Modifier.padding(bottom = 8.dp),
                 controls = {
                     DnsFilterMenu(
                         filter = filter,
@@ -162,14 +162,16 @@ internal fun DnsMonitorContent(
                     ),
                 )
             }
-            else -> items(
+            else -> itemsIndexed(
                 visibleRecords,
-                key = { "dns-${it.id}" },
-            ) { record ->
+                key = { _, record -> "dns-${record.id}" },
+            ) { index, record ->
                 DnsRecordCard(
                     record = record,
                     timeFormat = listTimeFormat,
                     iconSizePx = iconSizePx,
+                    first = index == 0,
+                    last = index == visibleRecords.lastIndex,
                     selected = detailRecord?.id == record.id,
                     onDetail = { detailRecord = record.takeUnless { it.id == detailRecord?.id } },
                 )
@@ -185,7 +187,7 @@ private fun ActiveUpstreamFilter(
     count: Int?,
     onClear: () -> Unit,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         AsteriskFilterChip(
             selected = true,
             onClick = onClear,
@@ -214,11 +216,14 @@ private fun DnsDetailContent(
     MonitoringDetailRow(
         label = stringResource(R.string.monitor_dns_detail_domain),
         value = record.domain,
+        trailing = { AsteriskCodeCopyButton { record.domain } },
     )
-    MonitoringDetailRow(
-        label = stringResource(R.string.monitor_dns_detail_type),
-        value = record.recordType,
-    )
+    record.recordType?.let {
+        MonitoringDetailRow(
+            label = stringResource(R.string.monitor_dns_detail_type),
+            value = it,
+        )
+    }
     MonitoringDetailRow(
         label = stringResource(R.string.monitor_dns_detail_route),
         value = dnsRouteLabel(record.route) ?: DnsDetailUnavailable,
@@ -277,12 +282,14 @@ private fun DnsDetailContent(
     record.event.outboundTag?.let { tag ->
         MonitoringDetailRow(stringResource(R.string.monitor_dns_detail_outbound), tag)
     }
-    MonitoringDetailRow(
-        label = stringResource(R.string.monitor_dns_detail_answers),
-        value = record.event.answers.joinToString("\n") { answer ->
-            answer.data
-        }.ifBlank { DnsDetailUnavailable },
-    )
+    if (record.event.answers.isNotEmpty()) {
+        val answers = remember(record) { record.event.answers.joinToString("\n") { it.data } }
+        MonitoringDetailRow(
+            label = stringResource(R.string.monitor_dns_detail_answers),
+            value = answers,
+            trailing = { AsteriskCodeCopyButton { answers } },
+        )
+    }
 }
 
 private const val DnsDetailUnavailable = "—"
@@ -292,6 +299,8 @@ private fun DnsRecordCard(
     record: DnsRecord,
     timeFormat: SimpleDateFormat,
     iconSizePx: Int,
+    first: Boolean,
+    last: Boolean,
     selected: Boolean,
     onDetail: () -> Unit,
 ) {
@@ -304,20 +313,21 @@ private fun DnsRecordCard(
     val metadata = listOfNotNull(
         record.recordType,
         dnsRouteLabel(record.route),
-        if (record.cached && !failed) stringResource(R.string.monitor_dns_cached) else null,
+        if (record.cached) stringResource(R.string.monitor_dns_cached) else null,
         timeFormat.format(Date(record.timestampMillis)),
     ).joinToString(" · ")
     val metadataStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     val colors = MaterialTheme.colorScheme
 
-    AsteriskSelectionCard(
+    MonitoringRecordCard(
+        first = first,
+        last = last,
         selected = selected,
         onClick = onDetail,
-        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
-        containerColor = colors.surfaceContainerLow,
+        dividerStart = (28 + ANDROID_APP_ICON_SIZE_DP).dp,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -408,11 +418,7 @@ private fun dnsRequesterLabel(record: DnsRecord): String =
 
 @Composable
 private fun dnsResultLabel(record: DnsRecord): String =
-    if (record.event.status == "answered") {
-        record.event.rcode?.let(::dnsRcodeLabel) ?: DnsDetailUnavailable
-    } else {
-        dnsStatusLabel(record)
-    }
+    record.event.rcode?.takeIf { it != 0 }?.let(::dnsRcodeLabel) ?: dnsStatusLabel(record)
 
 @Composable
 private fun DnsFilterMenu(
