@@ -7,8 +7,10 @@
 
 package features.dashboard
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +33,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -44,28 +49,41 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.AppServices
 import app.LocalAppServices
 import app.LocalAppStateStore
+import app.LocalHomeRadarCache
 import app.LocalHomeServiceControl
 import app.LocalIsWideScreen
 import app.LocalMainDestinationState
@@ -103,6 +121,8 @@ import features.monitoring.ObserveMonitoring
 import features.monitoring.HurgeTrafficSample
 import features.monitoring.HurgeTrafficState
 import android.os.SystemClock
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -116,12 +136,15 @@ import midori.radar.ui.MidoriRadarMap
 import midori.radar.ui.RadarCountryFlow
 import midori.radar.ui.RadarSystemVpnMode
 import midori.radar.ui.rememberMidoriRadarMapCameraController
+import midori.radar.ui.rememberMidoriWorldMapData
 import ui.LocalSystemBarOverride
+import ui.components.AsteriskModalBottomSheet
 import ui.components.AsteriskScaffold
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
 import ui.layout.pageContentPaddingWithCutout
 import ui.layout.pageListPadding
+import ui.layout.rememberPageGutter
 import ui.theme.LocalReduceMotion
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -404,25 +427,33 @@ fun HurgeDashboardPage(
         services.monitoring.refreshHomeExitProbe(key, useDirectSystemNetwork = useDirectSystemNetwork)
     }
     val modeOptions = homeModeOptions()
-    // Stats recede while the service is stopped (they only show "—") or slightly while bypassed.
+    val reduceMotion = LocalReduceMotion.current
     val statsAlpha by animateFloatAsState(
-        targetValue = when {
-            !appState.proxyRunning -> 0.6f
-            systemVpnState.isEndpointBypass -> 0.74f
-            else -> 1f
-        },
-        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        targetValue = if (systemVpnState.isEndpointBypass) 0.74f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(550, easing = FastOutSlowInEasing),
         label = "homeStatsAlpha",
     )
     val scrimAlpha by animateFloatAsState(
         targetValue = if (contentScrolled) 1f else 0f,
-        animationSpec = tween(200),
+        animationSpec = if (reduceMotion) snap() else tween(200),
         label = "homeStatusBarScrim",
     )
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var radarCenterInRoot by remember { mutableStateOf(Offset.Unspecified) }
     var radarOuterRadiusPx by remember { mutableFloatStateOf(0f) }
     var radarHudBottomInRoot by remember { mutableFloatStateOf(Float.NaN) }
+    var capsuleWidth by remember { mutableFloatStateOf(0f) }
+    var clockWidth by remember { mutableFloatStateOf(0f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val window = LocalWindowInfo.current
+    val radarVisible by remember(lifecycle, window, mainDestinationState) {
+        derivedStateOf {
+            // Navigation caps visible scenes at STARTED until the back transition settles.
+            lifecycle.value.isAtLeast(Lifecycle.State.STARTED) && window.isWindowFocused &&
+                (mainDestinationState == null || mainDestinationState.current == MainDestination.Home) &&
+                (radarCenterInRoot.isUnspecified || radarCenterInRoot.y + radarOuterRadiusPx > rootOriginInRoot.y)
+        }
+    }
     val radarCamera = rememberMidoriRadarMapCameraController()
     val onRadarGeometryChange: (Offset, Float, Float) -> Unit = remember {
         { center, radius, hudBottom ->
@@ -431,7 +462,7 @@ fun HurgeDashboardPage(
             radarHudBottomInRoot = hudBottom
         }
     }
-    val radarGestureModifier = remember(radarCamera) {
+    val dragModifier = remember(radarCamera) {
         Modifier.pointerInput(radarCamera) {
             val tracker = VelocityTracker()
             var trackedPointer: PointerId? = null
@@ -464,22 +495,23 @@ fun HurgeDashboardPage(
                     },
                 )
             } finally {
-                if (radarCamera.isDragging) radarCamera.endDrag()
+                if (radarCamera.isDragging && !radarCamera.exploring) radarCamera.endDrag()
             }
         }
     }
     val darkTheme = isInDarkTheme()
-    val reduceMotion = LocalReduceMotion.current
-    val cardsExploreAlpha by animateFloatAsState(
-        targetValue = if (radarCamera.isDragging) 0.10f else 1f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "homeCardsExploreAlpha",
-    )
     val radarDimFraction by animateFloatAsState(
         targetValue = if (radarCamera.isDragging) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(
+            durationMillis = 260,
+            delayMillis = if (radarCamera.isDragging) 0 else 60,
+            easing = FastOutSlowInEasing,
+        ),
         label = "homeRadarDimFraction",
     )
+    val controlsEnabled by remember(radarCamera) {
+        derivedStateOf { !radarCamera.isDragging && radarDimFraction < 0.5f }
+    }
     val visibleProxyFlows = remember(
         appState.proxyRunning,
         systemVpnState.usesSystemVpnExit,
@@ -501,6 +533,91 @@ fun HurgeDashboardPage(
             emptyList()
         }
     }
+    val world = rememberMidoriWorldMapData(LocalContext.current)
+    val mapReady = monitoringOverviewState.exitCountryCode?.let { world?.containsCountry(it) } == true
+    val haptic = LocalHapticFeedback.current
+    val toggleExplore = remember(radarCamera, haptic) {
+        {
+            radarCamera.toggleExplore()
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    LaunchedEffect(mapReady, appState.proxyRunning) {
+        if (!mapReady || !appState.proxyRunning) radarCamera.selected = null
+        if (!mapReady && radarCamera.exploring) radarCamera.toggleExplore()
+    }
+    val destinations = remember(visibleProxyFlows, world) {
+        visibleProxyFlows.filter { world?.containsCountry(it.countryCode) == true }
+            .groupBy { it.countryCode }
+            .mapValues { (_, flows) -> flows.sumOf { it.connectionCount } }
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+    }
+    val summary = stringResource(
+        R.string.home_radar_summary,
+        exitLocationLabel ?: monitoringOverviewState.exitCountryCode.orEmpty(),
+        destinations.size,
+        destinations.take(3).joinToString { it.key },
+    )
+    BackHandler(
+        enabled = radarVisible && navigator.current() is AppRoute.Main &&
+            (radarCamera.exploring || radarCamera.selected != null),
+    ) {
+        if (radarCamera.selected != null) radarCamera.selected = null else toggleExplore()
+    }
+    var hintBounds by remember { mutableStateOf(Rect.Zero) }
+    var radarBounds by remember { mutableStateOf(Rect.Zero) }
+    val radarTaps = if (!mapReady) Modifier else Modifier
+        .pointerInput(radarCamera, toggleExplore, appState.proxyRunning, radarVisible) {
+            if (!radarVisible) return@pointerInput
+            coroutineScope {
+                var tap: Job? = null
+                var lastPosition = Offset.Zero
+                awaitEachGesture {
+                    val down = awaitFirstDown(pass = PointerEventPass.Final)
+                    val position = down.position
+                    val inStage = radarBounds.contains(position + rootOriginInRoot)
+                    val slop = viewConfiguration.touchSlop
+                    val second = inStage && tap?.isActive == true && (position - lastPosition).getDistance() <= slop * 2
+                    tap?.cancel()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val change = event.changes.singleOrNull() ?: return@awaitEachGesture
+                        if (change.isConsumed || (change.position - position).getDistance() > slop ||
+                            change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                        ) return@awaitEachGesture
+                        if (!change.pressed) break
+                    }
+                    if (second) {
+                        toggleExplore()
+                    } else {
+                        lastPosition = position
+                        if (radarCenterInRoot.isUnspecified) return@awaitEachGesture
+                        val point = position + rootOriginInRoot - radarCenterInRoot
+                        val destination = if (appState.proxyRunning) radarCamera.destinationAt(point) else null
+                        if (!inStage) {
+                            if (destination != null) radarCamera.selected = destination
+                            return@awaitEachGesture
+                        }
+                        val timeout = viewConfiguration.doubleTapTimeoutMillis
+                        tap = launch {
+                            delay(timeout)
+                            if (destination != null) radarCamera.selected = destination
+                        }
+                    }
+                }
+            }
+        }
+    val radarGestureModifier = if (!mapReady) Modifier else Modifier
+        .semantics { contentDescription = summary }
+        .onGloballyPositioned { radarBounds = it.boundsInRoot() }
+        .then(
+            if (radarCamera.exploring) Modifier.pointerInput(radarCamera) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    radarCamera.zoomBy(zoom)
+                    radarCamera.dragBy(pan.x, pan.y)
+                }
+            } else dragModifier,
+        )
     val latestRadarFlowLocations = rememberUpdatedState(
         MidoriRadarFlowLocations(
             proxyFlows = visibleProxyFlows,
@@ -518,6 +635,7 @@ fun HurgeDashboardPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(radarTaps)
             .onGloballyPositioned { coordinates ->
                 rootOriginInRoot = coordinates.positionInRoot()
             },
@@ -530,6 +648,8 @@ fun HurgeDashboardPage(
             )
         }
         MidoriRadarMap(
+            worldMapData = world,
+            cache = LocalHomeRadarCache.current,
             centerOffset = {
                 if (radarCenterInRoot.isUnspecified) {
                     Offset.Unspecified
@@ -538,6 +658,10 @@ fun HurgeDashboardPage(
                 }
             },
             outerRadiusPx = { radarOuterRadiusPx },
+            visible = radarVisible,
+            exploreFraction = { radarDimFraction },
+            hintBounds = { hintBounds },
+            hudWidth = { maxOf(capsuleWidth, clockWidth) },
             hudBottomY = { radarHudBottomInRoot - rootOriginInRoot.y },
             running = appState.proxyRunning,
             systemVpnMode = radarVpnMode,
@@ -562,10 +686,18 @@ fun HurgeDashboardPage(
                 // Without a top app bar nothing else reserves the status bar, so add whatever part of it the
                 // scaffold padding does not already cover. The small bottom extra plus the navigation bar's own
                 // 10 dp inset leaves a ~16 dp gap, matching the page's spacing rhythm.
-                val isWide = LocalIsWideScreen.current || (maxWidth > maxHeight && maxWidth >= 600.dp)
+                val layoutDirection = LocalLayoutDirection.current
+                val railStartPadding = padding.calculateStartPadding(layoutDirection)
+                val gutter = rememberPageGutter()
+                val paneWidth = maxWidth - railStartPadding - gutter * 2 - 24.dp -
+                    contentPadding.calculateStartPadding(layoutDirection) - contentPadding.calculateEndPadding(layoutDirection)
+                val isWide = (LocalIsWideScreen.current || maxWidth > maxHeight) &&
+                    paneWidth >= 600.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
+                val requestsState = rememberSaveableStateHolder()
                 val statusBarExtra = (statusBarTop - contentPadding.calculateTopPadding()).coerceAtLeast(0.dp)
                 val listPadding = pageListPadding(
                     contentPadding,
+                    horizontalExtra = gutter,
                     bottomExtra = 6.dp,
                     topExtra = statusBarExtra + if (isWide) 8.dp else 0.dp,
                 )
@@ -611,8 +743,20 @@ fun HurgeDashboardPage(
                                         modeOptions = modeOptions,
                                         modeSwitchEnabled = !serviceOperationInProgress && !modeOperationInProgress,
                                         onSelectMode = onSelectMode,
+                                        onOpenFailure = { navigator.push(AppRoute.LogcatLogs) },
+                                        radarVisible = radarVisible,
+                                        onCapsuleWidth = { capsuleWidth = it },
+                                        onClockWidth = { clockWidth = it },
                                         onRadarGeometryChange = onRadarGeometryChange,
                                         radarGestureModifier = radarGestureModifier,
+                                        radarHint = when {
+                                            radarCamera.exploring -> R.string.home_radar_exit_hint
+                                            radarCamera.isDragging -> R.string.home_radar_enter_hint
+                                            else -> null
+                                        },
+                                        onHintBounds = { bounds ->
+                                            hintBounds = if (bounds.isEmpty) Rect.Zero else bounds.translate(-rootOriginInRoot)
+                                        },
                                         radarDimFraction = { radarDimFraction },
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -621,13 +765,15 @@ fun HurgeDashboardPage(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.graphicsLayer { alpha = cardsExploreAlpha },
+                                modifier = Modifier.graphicsLayer { alpha = 1f - 0.90f * radarDimFraction },
                             ) {
                                 Spacer(Modifier.height(12.dp))
                                 HomeActiveOutboundCard(
+                                    enabled = controlsEnabled,
                                     label = activeNodeLabel,
                                     protocolLabel = activeNodeProtocol,
                                     exitLocationLabel = exitLocationLabel,
+                                    exitCountryCode = monitoringOverviewState.exitCountryCode,
                                     running = appState.proxyRunning,
                                     systemVpnMode = systemVpnState.mode,
                                     systemVpnInterface = systemVpnState.interfaceName,
@@ -636,6 +782,7 @@ fun HurgeDashboardPage(
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 DashboardCards(
+                                    enabled = controlsEnabled,
                                     appStateRunning = appState.proxyRunning,
                                     activeConnectionCount = monitoringOverviewState.activeConnectionCount,
                                     proxyConnectionCount = monitoringOverviewState.proxyConnectionCount,
@@ -646,6 +793,7 @@ fun HurgeDashboardPage(
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 HomeInfoStrip(
+                                    enabled = controlsEnabled,
                                     resourceText = homeResourceSummary(monitoringOverviewState),
                                     runModeText = runModeLabel(controllerState.runMode),
                                     runModeDetail = runModeDataPlane(
@@ -663,8 +811,6 @@ fun HurgeDashboardPage(
                     }
                 }
 
-                val layoutDirection = LocalLayoutDirection.current
-                val railStartPadding = padding.calculateStartPadding(layoutDirection)
                 if (isWide) {
                     val wideVerticalPadding = PaddingValues(
                         top = listPadding.calculateTopPadding(),
@@ -692,18 +838,42 @@ fun HurgeDashboardPage(
                                 modifier = Modifier.weight(1f),
                                 contentPadding = wideVerticalPadding,
                             )
-                            HomeRequestsPane(
-                                appState = appState,
-                                onOpenFullMonitor = { navigator.push(AppRoute.ConnectionsMonitor) },
-                                endpointBypassActive = systemVpnState.isEndpointBypass,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(wideVerticalPadding),
-                            )
+                            requestsState.SaveableStateProvider("homeRequests") {
+                                HomeRequestsPane(
+                                    appState = appState,
+                                    destination = radarCamera.selected,
+                                    onClearDestination = { radarCamera.selected = null },
+                                    onOpenFullMonitor = { navigator.push(AppRoute.ConnectionsMonitor) },
+                                    endpointBypassActive = systemVpnState.isEndpointBypass,
+                                    modifier = Modifier
+                                        .weight(if (paneWidth >= 960.dp) 1.15f else 1f)
+                                        .fillMaxHeight()
+                                        .padding(wideVerticalPadding),
+                                )
+                            }
                         }
                     }
                 } else {
+                    AsteriskModalBottomSheet(
+                        show = radarCamera.selected != null,
+                        allowPartialExpansion = true,
+                        foldedDismissGestures = true,
+                        modifier = Modifier.fillMaxHeight(0.9f),
+                        onDismissRequest = { radarCamera.selected = null },
+                    ) {
+                        BackHandler { radarCamera.selected = null }
+                        val destination = remember { radarCamera.selected }
+                        HomeRequestsPane(
+                            appState = appState,
+                            destination = destination,
+                            onClearDestination = { radarCamera.selected = null },
+                            onOpenFullMonitor = {
+                                radarCamera.selected = null
+                                navigator.push(AppRoute.ConnectionsMonitor)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     HomePortraitDashboardColumn(
                         scrollState = narrowScrollState,
                         modifier = Modifier.fillMaxSize(),
@@ -735,6 +905,7 @@ fun HurgeDashboardPage(
 
 @Composable
 private fun DashboardCards(
+    enabled: Boolean,
     appStateRunning: Boolean,
     activeConnectionCount: Int?,
     proxyConnectionCount: Int?,
@@ -768,6 +939,7 @@ private fun DashboardCards(
                 .height(IntrinsicSize.Min),
         ) {
             HomeStatCard(
+                enabled = enabled,
                 title = stringResource(R.string.home_monitor_connections),
                 icon = Icons.Rounded.Lan,
                 badgeColor = connectionsBadgeColor,
@@ -798,6 +970,7 @@ private fun DashboardCards(
                 },
             )
             HomeStatCard(
+                enabled = enabled,
                 title = stringResource(R.string.home_stat_session_traffic),
                 icon = Icons.Rounded.DataUsage,
                 badgeColor = sessionTrafficBadgeColor,
@@ -811,7 +984,11 @@ private fun DashboardCards(
                     val down = formatHomeCompactBytes(networkActivityState.accumulatedDownloadBytes)
                     val up = formatHomeCompactBytes(networkActivityState.accumulatedUploadBytes)
                     val breakdown = if (down != null && up != null) {
-                        "↑${up.number}${up.unit} ↓${down.number}${down.unit}"
+                        stringResource(
+                            R.string.home_stat_traffic_breakdown,
+                            "${down.number} ${down.unit}",
+                            "${up.number} ${up.unit}",
+                        )
                     } else {
                         null
                     }
@@ -829,6 +1006,7 @@ private fun DashboardCards(
                 .height(IntrinsicSize.Min),
         ) {
             HomeStatCard(
+                enabled = enabled,
                 title = stringResource(R.string.monitor_connections_download),
                 icon = Icons.Rounded.Download,
                 badgeColor = downloadBadgeColor,
@@ -851,6 +1029,7 @@ private fun DashboardCards(
                 },
             )
             HomeStatCard(
+                enabled = enabled,
                 title = stringResource(R.string.monitor_connections_upload),
                 icon = Icons.Rounded.Upload,
                 badgeColor = uploadBadgeColor,

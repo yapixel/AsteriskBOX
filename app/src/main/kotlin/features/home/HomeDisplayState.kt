@@ -4,6 +4,7 @@
 package features.home
 
 import app.AppState
+import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.MonitoringState
 import features.monitoring.HurgeTrafficSample
 import features.monitoring.HurgeTrafficState
@@ -154,7 +155,11 @@ internal fun buildHomeMonitoringOverviewState(
         exitCity = exitLocation?.city?.trim()?.takeIf { it.isNotEmpty() },
         exitLatitude = exitLocation?.latitude,
         exitLongitude = exitLocation?.longitude,
-        proxyFlows = monitoringState.connections.proxyFlows,
+        proxyFlows = if (monitoringState.connections.status == ConnectionMonitorStatus.Error) {
+            emptyList()
+        } else {
+            monitoringState.connections.proxyFlows
+        },
     )
 }
 

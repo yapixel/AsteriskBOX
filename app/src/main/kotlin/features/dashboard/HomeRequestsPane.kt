@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -85,15 +86,19 @@ import features.monitoring.resolvedConnectionRoute
 import features.monitoring.connections.ConnectionAppIdentity
 import features.monitoring.connections.ConnectionAppResolver
 import features.monitoring.connections.connectionPolicyChainReferenceLabels
+import features.monitoring.network.countryCodeToEmoji
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import midori.radar.ui.RadarDestination
 import system.ProxyAppIconRequest
 import ui.components.AsteriskActionButton
+import ui.components.AsteriskFilterChip
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
 import ui.theme.AsteriskShapeTokens
 import utils.toReadableBytes
+import java.util.Locale
 
 private val HomeRequestAppLookupDispatcher = Dispatchers.IO.limitedParallelism(1)
 private val HomeRequestAppIconSize = 36.dp
@@ -109,6 +114,8 @@ internal fun HomeRequestsPane(
     appState: AppState,
     onOpenFullMonitor: () -> Unit,
     modifier: Modifier = Modifier,
+    destination: RadarDestination? = null,
+    onClearDestination: () -> Unit = {},
     endpointBypassActive: Boolean = false,
 ) {
     ObserveMonitoring(MonitoringIntent.Connections)
@@ -126,9 +133,9 @@ internal fun HomeRequestsPane(
     var sort by rememberSaveable { mutableStateOf(ConnectionSort.StartedAt) }
     var paused by remember { mutableStateOf(false) }
     var frozenConnections by remember { mutableStateOf(connections) }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable(destination) { mutableStateOf<String?>(null) }
     var closingConnection by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val listState = key(destination) { rememberLazyListState() }
 
     LaunchedEffect(appState.proxyRunning) {
         if (!appState.proxyRunning) {
@@ -145,12 +152,24 @@ internal fun HomeRequestsPane(
     )
     val connectionRefreshMillis = displayed.snapshot.updatedAtMillis
     val allActive = if (appState.proxyRunning) displayed.snapshot.connections else emptyList()
-    val visibleRequests = remember(allActive, filter, sort) {
-        reduceConnections(
-            connections = allActive,
-            route = filter.route,
-            sort = sort,
-        )
+    val visibleRequests = remember(allActive, filter, sort, destination) {
+        if (destination == null) {
+            reduceConnections(
+                connections = allActive,
+                route = filter.route,
+                sort = sort,
+            )
+        } else {
+            reduceConnections(
+                connections = allActive,
+                route = ConnectionRouteKind.Proxy,
+                sort = sort,
+            ).filter { connection ->
+                val geo = connection.destinationGeo()
+                geo?.countryCode == destination.country &&
+                    (destination.city == null || geo.city == destination.city)
+            }
+        }
     }
 
     val appResolver = remember(context) { ConnectionAppResolver(context) }
@@ -208,7 +227,9 @@ internal fun HomeRequestsPane(
                     maxLines = 1,
                 )
                 Spacer(Modifier.width(8.dp))
-                val countText = if (appState.proxyRunning) {
+                val countText = if (destination != null) {
+                    visibleRequests.size.toString()
+                } else if (appState.proxyRunning) {
                     (displayed.activeCount ?: allActive.size).toString()
                 } else {
                     HomeUnavailableValue
@@ -288,8 +309,25 @@ internal fun HomeRequestsPane(
                 }
             }
 
-            // Route filter pills: All / Proxy / Direct.
-            Row(
+            // Route filter pills: All / Proxy / Direct, or active destination filter chip.
+            if (destination != null) {
+                val locale = LocalConfiguration.current.locales[0]
+                val label = remember(destination, locale) {
+                    val code = destination.country
+                    val place = destination.city ?: Locale.forLanguageTag("und-$code").getDisplayCountry(locale)
+                    val name = if (place.isBlank() || place == code) code else "$place · $code"
+                    "${countryCodeToEmoji(code)} $name"
+                }
+                AsteriskFilterChip(
+                    label = label,
+                    selected = true,
+                    onClick = onClearDestination,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    trailingIcon = {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.common_clear))
+                    },
+                )
+            } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
@@ -358,6 +396,8 @@ internal fun HomeRequestsPane(
                     HomeRequestsEmptyState(
                         message = stringResource(
                             when {
+                                destination != null ->
+                                    R.string.monitor_connections_no_match
                                 filter == HomeRequestFilter.All && endpointBypassActive ->
                                     R.string.home_requests_endpoint_bypass_empty
                                 filter == HomeRequestFilter.All ->

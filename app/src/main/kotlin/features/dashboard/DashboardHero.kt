@@ -7,21 +7,24 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -70,8 +76,10 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
@@ -89,11 +97,14 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.HomeServiceControl
 import app.LocalAppServices
@@ -117,6 +128,7 @@ import midori.radar.ui.MidoriRadarFlowLocations
 import midori.radar.ui.rememberMidoriRadarState
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
+import ui.theme.AsteriskMotion
 import ui.theme.LocalReduceMotion
 import ui.theme.AsteriskShapeTokens
 import utils.toReadableBytes
@@ -133,10 +145,11 @@ internal fun HomeHeroBackground(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val darkTheme = isInDarkTheme()
+    val reduceMotion = LocalReduceMotion.current
 
     val stoppedFraction by animateFloatAsState(
         targetValue = if (running) 0f else 1f,
-        animationSpec = tween(HeroStateTransitionMillis, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(HeroStateTransitionMillis, easing = FastOutSlowInEasing),
         label = "heroStoppedFraction",
     )
     val vpnTintColor by animateColorAsState(
@@ -149,7 +162,7 @@ internal fun HomeHeroBackground(
             else ->
                 if (!darkTheme) Color(0xFF7C3AED) else Color(0xFF8B5CF6)
         },
-        animationSpec = tween(HeroStateTransitionMillis, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(HeroStateTransitionMillis, easing = FastOutSlowInEasing),
         label = "heroVpnTintColor",
     )
 
@@ -274,8 +287,14 @@ internal fun HomePowerHero(
     modeOptions: List<HomeModeOption> = emptyList(),
     modeSwitchEnabled: Boolean = false,
     onSelectMode: (Int) -> Unit = {},
+    onOpenFailure: () -> Unit = {},
+    radarVisible: Boolean = true,
+    onCapsuleWidth: (Float) -> Unit = {},
+    onClockWidth: (Float) -> Unit = {},
     onRadarGeometryChange: (Offset, Float, Float) -> Unit = { _, _, _ -> },
     radarGestureModifier: Modifier = Modifier,
+    radarHint: Int? = null,
+    onHintBounds: (Rect) -> Unit = {},
     radarDimFraction: () -> Float = { 0f },
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -331,6 +350,7 @@ internal fun HomePowerHero(
         running = running,
         busy = busy,
         reduceMotion = reduceMotion,
+        visible = radarVisible,
         throughputBytesPerSec = throughputBytesPerSec,
         activeConnectionCount = activeConnectionCount,
         flowLocations = flowLocations,
@@ -351,6 +371,7 @@ internal fun HomePowerHero(
             busy = busy,
             darkTheme = darkTheme,
             reduceMotion = reduceMotion,
+            visible = radarVisible,
             isWidePane = isWidePane,
             throughputBytesPerSec = throughputBytesPerSec,
             activeConnectionCount = activeConnectionCount,
@@ -407,39 +428,43 @@ internal fun HomePowerHero(
             -> if (!selectedModeLabel.isNullOrBlank()) "$hintText · $selectedModeLabel" else hintText
             HeroStatusStyle.EndpointBypass, HeroStatusStyle.Busy, HeroStatusStyle.Failed -> hintText
         }
+        val pillAction = when {
+            statusStyle == HeroStatusStyle.Failed && !errorDetail.isNullOrBlank() -> Modifier.clickable(
+                role = Role.Button,
+                onClick = { showErrorDetailDialog = true },
+            )
+            statusStyle == HeroStatusStyle.Failed -> Modifier.clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.settings_logcat),
+                onClick = onOpenFailure,
+            )
+            canOpenModeMenu -> Modifier.clickable(role = Role.DropdownList) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                modeMenuExpanded = true
+            }
+            else -> Modifier
+        }
         Box(contentAlignment = Alignment.Center) {
             Crossfade(
                 targetState = capsuleText to statusStyle,
-                animationSpec = tween(220),
+                animationSpec = AsteriskMotion.effects(),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .then(pillAction)
+                    .padding(horizontal = 8.dp)
+                    .onSizeChanged { onCapsuleWidth(it.width.toFloat()) }
+                    .animateContentSize(animationSpec = AsteriskMotion.contentSize()),
                 label = "heroHint",
             ) { (text, style) ->
-                val pillClickable = if (canOpenModeMenu) {
-                    Modifier
-                        .clip(CircleShape)
-                        .clickable(role = Role.DropdownList) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            modeMenuExpanded = true
-                        }
-                } else {
-                    Modifier
-                }
                 when (style) {
                     HeroStatusStyle.Failed -> {
                         // A start failure must not read like an ordinary hint.
-                        val failedClickable = if (!errorDetail.isNullOrBlank()) {
-                            Modifier
-                                .clip(CircleShape)
-                                .clickable { showErrorDetailDialog = true }
-                        } else {
-                            pillClickable
-                        }
                         Text(
                             text = text,
                             style = MaterialTheme.typography.labelLarge,
                             color = colorScheme.onErrorContainer,
                             maxLines = 1,
                             modifier = Modifier
-                                .then(failedClickable)
                                 .background(colorScheme.errorContainer, CircleShape)
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                         )
@@ -475,7 +500,6 @@ internal fun HomePowerHero(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .then(pillClickable)
                                 .background(pillFill, CircleShape)
                                 .border(0.8.dp, pillBorder, CircleShape)
                                 .padding(
@@ -485,15 +509,27 @@ internal fun HomePowerHero(
                                     bottom = 4.dp,
                                 ),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .graphicsLayer {
-                                        val pulse = if (reduceMotion) 1f else 0.65f + 0.35f * (0.5f - 0.5f * cos(2.0 * PI * radarState.phase).toFloat())
-                                        alpha = pulse
-                                    }
-                                    .background(dotColor, CircleShape),
-                            )
+                            if (style == HeroStatusStyle.Busy) {
+                                Canvas(Modifier.size(12.dp)) {
+                                    drawArc(
+                                        color = dotColor,
+                                        startAngle = if (reduceMotion) -90f else radarState.phase * 360f,
+                                        sweepAngle = 260f,
+                                        useCenter = false,
+                                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .graphicsLayer {
+                                            val pulse = if (reduceMotion) 1f else 0.65f + 0.35f * (0.5f - 0.5f * cos(2.0 * PI * radarState.phase).toFloat())
+                                            alpha = pulse
+                                        }
+                                        .background(dotColor, CircleShape),
+                                )
+                            }
                             Text(
                                 text = text,
                                 style = MaterialTheme.typography.labelLarge,
@@ -517,7 +553,6 @@ internal fun HomePowerHero(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .then(pillClickable)
                                 .background(Color.White.copy(alpha = 0.11f), CircleShape)
                                 .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                                 .padding(
@@ -589,7 +624,12 @@ internal fun HomePowerHero(
 
         Spacer(Modifier.height(4.dp))
 
-        HomeHeroUptimeClock(running = running, busy = busy)
+        HomeHeroUptimeClock(
+            running = running,
+            busy = busy,
+            visible = radarVisible,
+            onClockWidth = onClockWidth,
+        )
 
         Spacer(Modifier.height(8.dp))
 
@@ -617,7 +657,38 @@ internal fun HomePowerHero(
                     val hudBottomInRoot = coordinates.positionInRoot().y - with(density) { 8.dp.toPx() }
                     latestOnRadarGeometryChange(centerInRoot, computedOuter, hudBottomInRoot)
                 },
-        )
+        ) {
+            val opacity = remember { Animatable(0f) }
+            var displayedHint by remember { mutableStateOf<Int?>(null) }
+            LaunchedEffect(radarHint, reduceMotion) {
+                if (radarHint != null) {
+                    displayedHint = radarHint
+                    opacity.animateTo(1f, if (reduceMotion) snap() else tween(200))
+                    delay(3000L)
+                }
+                if (displayedHint != null) {
+                    opacity.animateTo(0f, if (reduceMotion) snap() else tween(if (radarHint == null) 150 else 400))
+                    displayedHint = null
+                }
+            }
+            displayedHint?.let { hint ->
+                DisposableEffect(Unit) {
+                    onDispose { onHintBounds(Rect.Zero) }
+                }
+                Text(
+                    text = stringResource(hint),
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.60f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .onGloballyPositioned { onHintBounds(it.boundsInRoot()) }
+                        .graphicsLayer { alpha = opacity.value }
+                        .background(Color.Black.copy(alpha = 0.24f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+        }
         if (stageBottomBias > 0.dp) Spacer(Modifier.height(stageBottomBias))
         }
     }
@@ -648,6 +719,8 @@ private enum class HeroStatusStyle { Failed, Busy, Running, EndpointBypass, VpnE
 private fun HomeHeroUptimeClock(
     running: Boolean,
     busy: Boolean,
+    visible: Boolean,
+    onClockWidth: (Float) -> Unit,
 ) {
     val services = LocalAppServices.current
     val runtimeStatus by services.honkRuntime.status.collectAsState()
@@ -666,7 +739,9 @@ private fun HomeHeroUptimeClock(
         running,
         statusUptimeMillis,
         uptimeBaseElapsedMillis,
+        visible,
     ) {
+        if (!visible) return@produceState
         if (!running || statusUptimeMillis == null) {
             value = null
             return@produceState
@@ -688,8 +763,10 @@ private fun HomeHeroUptimeClock(
     }
     Crossfade(
         targetState = clockState,
-        animationSpec = tween(HeroStateTransitionMillis / 2),
-        modifier = Modifier.height(clockHeight),
+        animationSpec = if (LocalReduceMotion.current) snap() else tween(HeroStateTransitionMillis / 2),
+        modifier = Modifier
+            .height(clockHeight)
+            .onSizeChanged { onClockWidth(it.width.toFloat()) },
         label = "heroClock",
     ) { state ->
         Box(modifier = Modifier.height(clockHeight), contentAlignment = Alignment.Center) {
@@ -704,23 +781,34 @@ private fun HomeHeroUptimeClock(
                     R.string.home_service_uptime,
                     if (daysText != null) "$daysText ${parts.clock}" else parts.clock,
                 )
-                BasicText(
-                    text = buildAnnotatedString {
-                        if (daysText != null) {
-                            withStyle(SpanStyle(fontSize = 20.sp, color = Color.White.copy(alpha = 0.85f))) {
-                                append(daysText)
-                                append("  ")
+                BoxWithConstraints {
+                    val stackDays = daysText != null && maxWidth < with(LocalDensity.current) { 280.sp.toDp() }
+                    BasicText(
+                        text = buildAnnotatedString {
+                            if (daysText != null) {
+                                withStyle(SpanStyle(fontSize = 20.sp, color = Color.White.copy(alpha = 0.85f))) {
+                                    append(daysText)
+                                    append(if (stackDays) "\n" else "  ")
+                                }
                             }
-                        }
-                        append(parts.clock)
-                    },
-                    style = heroClockStyle(Color.White),
-                    maxLines = 1,
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = uptimeSemantics },
-                )
+                            val offset = length
+                            append(parts.clock)
+                            parts.clock.forEachIndexed { index, char ->
+                                if (char == ':') {
+                                    addStyle(SpanStyle(color = Color.White.copy(alpha = 0.64f)), offset + index, offset + index + 1)
+                                }
+                            }
+                        },
+                        style = heroClockStyle(Color.White).copy(textAlign = TextAlign.Center),
+                        autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = HeroClockFontSize),
+                        maxLines = if (stackDays) 2 else 1,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = uptimeSemantics },
+                    )
+                }
             } else {
                 BasicText(
                     text = "00:00:00",
+                    autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = HeroClockFontSize),
                     style = heroClockStyle(Color.White.copy(alpha = if (state == HeroClockState.Pending) 0.55f else 0.42f)),
                     maxLines = 1,
                 )
@@ -799,12 +887,28 @@ internal fun homeGlassCardColors(): HomeGlassCardColors {
 }
 
 @Composable
+private fun Modifier.homeCardPress(source: MutableInteractionSource): Modifier {
+    if (LocalReduceMotion.current) return this
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = AsteriskMotion.fastSpatial(),
+        label = "homeCardPress",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+@Composable
 internal fun HomeStatCard(
     title: String,
     icon: ImageVector,
     badgeColor: Color,
     value: String?,
     unit: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     sparkline: (@Composable BoxScope.() -> Unit)? = null,
@@ -813,14 +917,19 @@ internal fun HomeStatCard(
     val colorScheme = MaterialTheme.colorScheme
     val shape = AsteriskShapeTokens.PageCard
     val hasBottomSlot = sparkline != null || footer != null
-    // On the near-white light card the saturated badge hue is too weak for 14 sp text; darken it for the title only.
-    val titleColor = colorScheme.onSurfaceVariant
+    val unitFade = AsteriskMotion.fastEffects<Float>()
+    val footerHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.labelSmall.lineHeight.toDp() * homeStatFooterLines()
+    } + 18.dp
     val glass = homeGlassCardColors()
 
-    // Surface(onClick) merges its descendants, so TalkBack reads "title value unit" exactly once.
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
         modifier = modifier
+            .homeCardPress(interaction)
             .border(width = 1.dp, brush = glass.border, shape = shape)
             .semantics { role = Role.Button },
         shape = shape,
@@ -840,7 +949,7 @@ internal fun HomeStatCard(
                         end = 16.dp,
                         bottom = when {
                             sparkline != null -> 42.dp
-                            footer != null -> 34.dp
+                            footer != null -> footerHeight
                             else -> 16.dp
                         },
                     ),
@@ -853,22 +962,21 @@ internal fun HomeStatCard(
                     Surface(
                         modifier = Modifier.size(22.dp),
                         shape = RoundedCornerShape(7.dp),
-                        color = badgeColor,
+                        color = badgeColor.copy(alpha = 0.15f),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
-                                tint = Color.White,
+                                tint = badgeColor,
                             )
                         }
                     }
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = titleColor,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -876,39 +984,31 @@ internal fun HomeStatCard(
 
                 Spacer(Modifier.height(8.dp))
 
-                if (value != null) {
-                    val annotated = buildAnnotatedString {
-                        append(value)
-                        if (!unit.isNullOrEmpty()) {
-                            append(" ")
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colorScheme.onSurfaceVariant,
-                                ),
-                            ) {
-                                append(unit)
+                AnimatedContent(
+                    targetState = value to unit,
+                    contentKey = { it.second },
+                    transitionSpec = AsteriskMotion.fadeThrough(unitFade),
+                    modifier = Modifier.heightIn(min = with(LocalDensity.current) { 34.sp.toDp() }),
+                    contentAlignment = Alignment.CenterStart,
+                    label = "homeStatUnit",
+                ) { (number, suffix) ->
+                    BasicText(
+                        text = buildAnnotatedString {
+                            append(number ?: HomeUnavailableValue)
+                            if (!suffix.isNullOrEmpty()) {
+                                withStyle(
+                                    SpanStyle(
+                                        fontSize = 0.55.em,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colorScheme.onSurfaceVariant,
+                                    ),
+                                ) { append(" $suffix") }
                             }
-                        }
-                    }
-                    BasicText(
-                        text = annotated,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 28.sp),
+                        },
+                        autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp, stepSize = 2.sp),
                         maxLines = 1,
                         style = TextStyle(
-                            color = colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    )
-                } else {
-                    BasicText(
-                        text = HomeUnavailableValue,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 28.sp),
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = colorScheme.onSurface,
+                            color = if (number == null) colorScheme.onSurfaceVariant.copy(alpha = 0.60f) else colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                         ),
@@ -923,6 +1023,9 @@ internal fun HomeStatCard(
 }
 
 @Composable
+private fun homeStatFooterLines(): Int = if (LocalDensity.current.fontScale > 1.15f) 2 else 1
+
+@Composable
 internal fun HomeStatCardFooter(
     text: String,
     modifier: Modifier = Modifier,
@@ -930,8 +1033,8 @@ internal fun HomeStatCardFooter(
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (text == HomeUnavailableValue) 0.60f else 1f),
+        maxLines = homeStatFooterLines(),
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
     )
@@ -944,6 +1047,7 @@ internal fun HomeStatCard(
     badgeColor: Color,
     compactValue: HomeCompactValue?,
     unitSuffix: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     sparkline: (@Composable BoxScope.() -> Unit)? = null,
@@ -955,6 +1059,7 @@ internal fun HomeStatCard(
         badgeColor = badgeColor,
         value = compactValue?.number,
         unit = compactValue?.unit?.let { if (unitSuffix != null) "$it$unitSuffix" else it },
+        enabled = enabled,
         onClick = onClick,
         modifier = modifier,
         sparkline = sparkline,
@@ -980,13 +1085,15 @@ internal fun HomeSparkline(
     }
     val windowMax = remember(visibleSamples) { visibleSamples.maxOrNull() ?: 0L }
 
-    val scaleState = remember { mutableLongStateOf(HomeSparklineMinScale) }
+    val scaleState = remember { mutableLongStateOf(maxOf(HomeSparklineMinScale, windowMax)) }
     // Glide continuously at constant speed across the measured sample cadence so the curve
     // flows smoothly instead of accelerating, braking, and pausing on every 1s tick.
     val slide = remember { Animatable(0f) }
     var hasInitialSamples by remember { mutableStateOf(false) }
     var lastSampleElapsedMillis by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(samples) {
+    var expanding by remember { mutableStateOf(false) }
+    LaunchedEffect(samples, reduceMotion) {
+        expanding = windowMax > scaleState.longValue
         scaleState.longValue = nextHomeSparklineScale(scaleState.longValue, windowMax)
         val now = SystemClock.elapsedRealtime()
         val measuredDuration = if (lastSampleElapsedMillis > 0L) {
@@ -999,7 +1106,9 @@ internal fun HomeSparkline(
             hasInitialSamples = true
             return@LaunchedEffect
         }
-        if (!reduceMotion && visibleSamples.size >= 2) {
+        if (reduceMotion || visibleSamples.size < 2 || windowMax == 0L) {
+            slide.snapTo(0f)
+        } else {
             slide.snapTo(1f)
             slide.animateTo(0f, tween(measuredDuration, easing = LinearEasing))
         }
@@ -1007,7 +1116,7 @@ internal fun HomeSparkline(
 
     val animatedScale by animateFloatAsState(
         targetValue = scaleState.longValue.toFloat(),
-        animationSpec = tween(650, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(if (expanding) 180 else 850, easing = FastOutSlowInEasing),
         label = "sparklineScale",
     )
 
@@ -1018,15 +1127,22 @@ internal fun HomeSparkline(
     val secants = remember { FloatArray(bufferSize) }
     val tangents = remember { FloatArray(bufferSize) }
 
+    val fill = remember(color) {
+        Brush.verticalGradient(
+            0f to color.copy(alpha = 0.26f),
+            0.6f to color.copy(alpha = 0.09f),
+            1f to Color.Transparent,
+        )
+    }
     Canvas(modifier = modifier) {
         val top = 6.dp.toPx()
-        // Keep the end dot (6dp radius) clear of the card's bottom border and its 24dp rounded corner.
+        // Keep the end dot clear of the card's bottom border and its 24dp rounded corner.
         val base = size.height - 11.dp.toPx()
         val xStart = 12.dp.toPx()
         val xEnd = size.width - 20.dp.toPx()
 
         val count = visibleSamples.size.coerceAtMost(bufferSize)
-        if (count < 2 || xEnd <= xStart) {
+        if (windowMax == 0L || count < 2 || xEnd <= xStart) {
             drawLine(
                 color = color.copy(alpha = 0.35f),
                 start = Offset(xStart, base),
@@ -1107,11 +1223,7 @@ internal fun HomeSparkline(
             // Fade the area fill towards the card edge so it does not end in a hard block.
             drawPath(
                 path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(color.copy(alpha = 0.28f), color.copy(alpha = 0f)),
-                    startY = top,
-                    endY = size.height,
-                ),
+                brush = fill,
             )
             drawPath(
                 path = strokePath,
@@ -1137,13 +1249,13 @@ internal fun HomeSparkline(
             ).coerceIn(top, base)
         val anchorPoint = Offset(xEnd, dotY)
         drawCircle(
-            color = Color.White,
-            radius = 6.dp.toPx(),
+            color = color.copy(alpha = 0.20f),
+            radius = 5.dp.toPx(),
             center = anchorPoint,
         )
         drawCircle(
             color = color,
-            radius = 4.2.dp.toPx(),
+            radius = 3.dp.toPx(),
             center = anchorPoint,
         )
     }
@@ -1154,6 +1266,8 @@ internal fun HomeActiveOutboundCard(
     label: String,
     protocolLabel: String?,
     exitLocationLabel: String?,
+    exitCountryCode: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     running: Boolean = true,
@@ -1172,7 +1286,7 @@ internal fun HomeActiveOutboundCard(
             systemVpnMode == HomeSystemVpnMode.VpnUpstream -> if (!darkTheme) Color(0xFF7C3AED) else Color(0xFFA78BFA)
             else -> if (!darkTheme) colorScheme.primary else colorScheme.primary.copy(alpha = 0.88f)
         },
-        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        animationSpec = AsteriskMotion.effects(),
         label = "activeOutboundBadgeColor",
     )
     val badgeIconTint by animateColorAsState(
@@ -1183,7 +1297,7 @@ internal fun HomeActiveOutboundCard(
             systemVpnMode == HomeSystemVpnMode.VpnUpstream -> if (!darkTheme) Color.White else Color(0xFF1E1B4B)
             else -> if (!darkTheme) Color.White else colorScheme.onPrimary
         },
-        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        animationSpec = AsteriskMotion.effects(),
         label = "activeOutboundBadgeIconTint",
     )
     val primaryTitle = when (systemVpnMode) {
@@ -1228,9 +1342,13 @@ internal fun HomeActiveOutboundCard(
         }
     }
 
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
         modifier = modifier
+            .homeCardPress(interaction)
             .border(width = 1.dp, brush = glass.border, shape = shape)
             .semantics { role = Role.Button },
         shape = shape,
@@ -1258,54 +1376,71 @@ internal fun HomeActiveOutboundCard(
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = primaryTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onSurface.copy(alpha = if (running) 1f else 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                AnimatedContent(
-                    targetState = exitLocationLabel?.takeIf { it.isNotBlank() },
-                    transitionSpec = {
-                        fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(180, easing = FastOutSlowInEasing))
-                    },
-                    contentAlignment = Alignment.CenterEnd,
-                    label = "activeOutboundExitLocation",
-                ) { location ->
-                    if (location != null) {
-                        Text(
-                            text = location,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 140.dp),
-                        )
+            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                val titleStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                val subtitleStyle = MaterialTheme.typography.labelSmall
+                val locationStyle = MaterialTheme.typography.labelMedium
+                val measurer = rememberTextMeasurer()
+                val locationLimit = maxWidth * 0.4f
+                val density = LocalDensity.current
+                val location = exitLocationLabel?.let { full ->
+                    val country = exitCountryCode?.takeIf { it.isNotBlank() && it != full } ?: return@let full
+                    val textWidth = maxOf(
+                        measurer.measure(primaryTitle, titleStyle).size.width,
+                        measurer.measure(subtitleText, subtitleStyle).size.width,
+                    )
+                    val locationWidth = measurer.measure(full, locationStyle).size.width
+                    val available = with(density) {
+                        minOf(locationLimit.roundToPx(), constraints.maxWidth - textWidth - 12.dp.roundToPx())
+                    }
+                    if (locationWidth <= available) full else country
+                }
+                Crossfade(
+                    targetState = Triple(subtitleText, primaryTitle, location),
+                    animationSpec = AsteriskMotion.effects(),
+                    label = "activeOutbound",
+                ) { (subtitle, title, place) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = subtitle,
+                                style = subtitleStyle,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = title,
+                                style = titleStyle,
+                                color = colorScheme.onSurface.copy(alpha = if (running) 1f else 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (place != null) {
+                            Text(
+                                text = place,
+                                style = locationStyle,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = locationLimit)
+                                    .clearAndSetSemantics { contentDescription = exitLocationLabel ?: place },
+                            )
+                        }
                     }
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = if (darkTheme) 0.62f else 0.54f),
-                )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colorScheme.onSurfaceVariant.copy(alpha = if (darkTheme) 0.62f else 0.54f),
+            )
         }
     }
 }
@@ -1315,6 +1450,7 @@ internal fun HomeInfoStrip(
     resourceText: String,
     runModeText: String,
     runModeDetail: String?,
+    enabled: Boolean = true,
     onResourceClick: () -> Unit,
     onRunModeClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1336,11 +1472,19 @@ internal fun HomeInfoStrip(
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val resourceInteraction = remember { MutableInteractionSource() }
             val resourceLabel = stringResource(R.string.home_monitor_resource)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(role = Role.Button, onClick = onResourceClick)
+                    .homeCardPress(resourceInteraction)
+                    .clickable(
+                        interactionSource = resourceInteraction,
+                        indication = LocalIndication.current,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onResourceClick,
+                    )
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -1360,9 +1504,9 @@ internal fun HomeInfoStrip(
                         )
                         Text(
                             text = resourceText,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Medium,
-                            color = colorScheme.onSurface,
+                            color = if (resourceText == HomeUnavailableValue) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1384,11 +1528,19 @@ internal fun HomeInfoStrip(
                     .background(colorScheme.outlineVariant.copy(alpha = if (darkTheme) 0.65f else 0.55f)),
             )
 
+            val runModeInteraction = remember { MutableInteractionSource() }
             val runModeTitle = stringResource(R.string.settings_run_mode)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(role = Role.Button, onClick = onRunModeClick)
+                    .homeCardPress(runModeInteraction)
+                    .clickable(
+                        interactionSource = runModeInteraction,
+                        indication = LocalIndication.current,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onRunModeClick,
+                    )
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,

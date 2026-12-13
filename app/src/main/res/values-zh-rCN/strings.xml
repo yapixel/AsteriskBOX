@@ -85,10 +85,14 @@
     <string name="home_requests_open_full">打开完整连接监控</string>
     <string name="home_requests_sort_newest">最新</string>
     <string name="home_requests_sort_rate">速率</string>
+    <string name="home_radar_summary">出口 %1$s。目的地国家和地区数：%2$d。%3$s</string>
+    <string name="home_radar_enter_hint">双击进入自由模式</string>
+    <string name="home_radar_exit_hint">再次双击退出自由模式</string>
     <string name="home_requests_title">请求</string>
     <string name="home_hero_start_failed">启动失败</string>
     <string name="home_hero_not_running">未运行</string>
     <string name="home_stat_session_traffic">流量</string>
+    <string name="home_stat_traffic_breakdown">↓ %1$s · ↑ %2$s</string>
     <string name="home_vpn_bypass">系统 VPN 接管</string>
     <string name="home_vpn_bypass_standby">备用: %1$s</string>
     <string name="home_vpn_bypass_with_interface">系统 VPN 接管 · %1$s</string>

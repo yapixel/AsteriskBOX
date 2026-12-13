@@ -132,6 +132,7 @@ import features.dashboard.HomeHeroBackground
 import features.dashboard.HurgeDashboardPage
 import features.dashboard.HurgeProxyDestination
 import kotlinx.coroutines.launch
+import midori.radar.ui.MidoriRadarMapCache
 import ui.components.AsteriskCompactNavigationBar
 import ui.components.AsteriskCompactNavigationTab
 import ui.components.AsteriskFloatingNavigationAction
@@ -177,6 +178,7 @@ private fun mainNavigationItems(): List<MainNavigationItem> {
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator found!") }
 val LocalIsWideScreen = staticCompositionLocalOf { false }
 
+internal val LocalHomeRadarCache = staticCompositionLocalOf<MidoriRadarMapCache> { error("No home radar cache") }
 internal val LocalMainDestinationState = staticCompositionLocalOf<MainDestinationState?> { null }
 
 @Composable
@@ -205,6 +207,7 @@ fun AppContent(
         LocalIsWideScreen provides window.supportsWideContent,
         LocalMainDestinationState provides mainDestinationState,
         LocalHomeServiceControl provides serviceControl,
+        LocalHomeRadarCache provides remember { MidoriRadarMapCache() },
     ) {
         FoldAdaptiveLayout(
             window = window,
