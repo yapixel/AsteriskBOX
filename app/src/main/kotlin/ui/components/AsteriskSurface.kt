@@ -114,6 +114,7 @@ internal fun AsteriskModalBottomSheet(
     modifier: Modifier = Modifier,
     dismissEnabled: Boolean = true,
     foldedDismissGestures: Boolean = false,
+    allowPartialExpansion: Boolean = false,
     onHidden: () -> Unit = {},
     title: String? = null,
     startAction: @Composable () -> Unit = EmptySheetAction,
@@ -134,10 +135,11 @@ internal fun AsteriskModalBottomSheet(
     val currentOnHidden by rememberUpdatedState(onHidden)
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
-        enabledValues = setOf(
-            SheetValue.Hidden,
-            SheetValue.Expanded,
-        ),
+        enabledValues = if (allowPartialExpansion) {
+            setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+        } else {
+            setOf(SheetValue.Hidden, SheetValue.Expanded)
+        },
         confirmValueChange = { targetValue ->
             shouldAllowSheetStateChange(
                 targetValue = targetValue,
@@ -283,7 +285,7 @@ internal fun AsteriskModalBottomSheet(
         ) {
             MaterialTheme(motionScheme = contentMotionScheme) {
                 Column(
-                    modifier = Modifier
+                    modifier = if (allowPartialExpansion) Modifier else Modifier
                         .nestedScroll(contentScrollConnection)
                         .pointerInput(contentScrollConnection) {
                             awaitEachGesture {

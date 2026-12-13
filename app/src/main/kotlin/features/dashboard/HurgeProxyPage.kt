@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -43,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,23 +65,24 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.AppServices
 import app.LocalAppServices
@@ -119,17 +121,15 @@ import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskExpansionIndicator
 import ui.components.AsteriskExpressiveCard
 import ui.components.AsteriskFilterChip
-import ui.components.AsteriskInfoChip
 import ui.components.AsteriskModalBottomSheet
 import ui.components.AsteriskScaffold
 import ui.components.AsteriskSearchTopAppBar
-import ui.components.AsteriskSelectionCard
 import ui.components.AsteriskTopBarControls
 import ui.components.localizedLabel
-import ui.isInDarkTheme
 import ui.layout.pageContentPaddingWithCutout
 import ui.layout.pageListPadding
 import ui.theme.AsteriskMotion
+import ui.theme.ExpressiveShapeRole
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import ui.icons.AsteriskIcons as Icons
@@ -328,7 +328,6 @@ fun HurgeProxyPage(
         HurgeProxyGroupLayoutTabs
     }
     val proxyLayout = resolveHurgeProxyLayout(appState.hurgeProxyLayout, isWideScreen)
-    val columns = resolveHurgeProxyColumns(proxyLayout)
     var pendingSelections by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val selectionRequests = remember { mutableMapOf<String, Any>() }
     var locateRequestTrigger by remember { mutableIntStateOf(0) }
@@ -543,7 +542,17 @@ fun HurgeProxyPage(
                     modifier = Modifier.padding(contentPadding),
                 )
             } else {
-                Box {
+                BoxWithConstraints {
+                    val direction = LocalLayoutDirection.current
+                    val gridWidth = maxWidth - listPadding.calculateLeftPadding(direction) - listPadding.calculateRightPadding(direction)
+                    val preferredColumns = resolveHurgeProxyColumns(proxyLayout)
+                    val columns = if (appState.hurgeProxyLayout == HurgeProxyLayoutAuto) {
+                        val minWidth = 150.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                        ((gridWidth + HurgeProxyNodeGridSpacing) / (minWidth + HurgeProxyNodeGridSpacing))
+                            .toInt().coerceIn(1, preferredColumns)
+                    } else {
+                        preferredColumns
+                    }
                     if (expandable) {
                         val sections = remember(
                             sortSnapshot,
@@ -1370,11 +1379,16 @@ private fun HurgeProxyNodeCard(
     onDelayTest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val content: @Composable () -> Unit = {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(HurgeProxyNodeCardPadding),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+    AsteriskExpressiveCard(
+        role = if (compact) ExpressiveShapeRole.DenseContainer else ExpressiveShapeRole.NestedContainer,
+        selected = selected,
+        enabled = selectionEnabled,
+        onClick = onSelect,
+        modifier = modifier.semantics { this.selected = selected },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(HurgeProxyNodeCardPadding)) {
             val titleStyle = if (compact) {
                 MaterialTheme.typography.titleSmall.copy(
                     fontSize = 13.sp,
@@ -1392,6 +1406,7 @@ private fun HurgeProxyNodeCard(
                     text = displayName,
                     modifier = Modifier.weight(1f),
                     style = titleStyle,
+                    minLines = 2,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -1427,17 +1442,6 @@ private fun HurgeProxyNodeCard(
             )
         }
     }
-    val cardModifier = modifier
-        .height(if (compact) HurgeProxyNodeCompactCardHeight else HurgeProxyNodeCardHeight)
-        .semantics { this.selected = selected }
-    AsteriskSelectionCard(
-        selected = selected,
-        enabled = selectionEnabled,
-        onClick = onSelect,
-        modifier = cardModifier,
-    ) {
-        content()
-    }
 }
 
 @Composable
@@ -1462,63 +1466,46 @@ private fun ProtocolDelayLine(
         HurgeProxyDelayStatus.Failed ->
             stringResource(R.string.sing_box_proxies_delay_status_failed)
     }.trim()
-    val viewConfiguration = LocalViewConfiguration.current
-    val chipTouchTargetViewConfiguration = remember(viewConfiguration) {
-        object : ViewConfiguration by viewConfiguration {
-            override val minimumTouchTargetSize = DpSize(24.dp, 24.dp)
-        }
-    }
-    CompositionLocalProvider(LocalViewConfiguration provides chipTouchTargetViewConfiguration) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .clip(ui.theme.AsteriskShapeTokens.Pill)
-                .clickable(enabled = enabled, onClick = { if (!testing) onClick() }),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AsteriskInfoChip(
-                text = protocol.displayHurgeProtocolName(compact = compact),
-                modifier = Modifier.weight(1f, fill = false),
-                emphasized = selected,
-                textStyle = if (compact) {
-                    MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp,
-                    )
-                } else {
-                    MaterialTheme.typography.labelSmall
-                },
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(ui.theme.AsteriskShapeTokens.Pill)
+            .then(
+                if (enabled) Modifier.clickable(enabled = !testing, role = Role.Button, onClick = onClick)
+                else Modifier,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = protocol.displayHurgeProtocolName(compact = compact),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (testing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp).semantics { stateDescription = delayText },
+                strokeWidth = 2.dp,
             )
-            Box(
-                modifier = Modifier.padding(end = 8.dp).height(24.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                if (testing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.5.dp,
-                    )
-                } else {
-                    Text(
-                        text = delayText,
-                        style = if (compact) {
-                            MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp,
-                            )
-                        } else {
-                            MaterialTheme.typography.labelMedium
-                        },
-                        fontWeight = FontWeight.Medium,
-                        color = delayColor(delayStatus, delay),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                    )
-                }
-            }
+        } else {
+            Text(
+                text = buildAnnotatedString {
+                    append(delayText)
+                    if (delayStatus == HurgeProxyDelayStatus.Measured && delay != null) {
+                        val unitStart = delayText.indexOfLast { it.isDigit() } + 1
+                        addStyle(SpanStyle(fontSize = 0.85.em, fontWeight = FontWeight.Normal), unitStart, length)
+                    }
+                },
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = delayColor(delayStatus, delay),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1649,14 +1636,23 @@ private fun DelayToolbarGlyph() {
 
 @Composable
 private fun HurgeProxyEmptyCard(modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(R.string.common_empty),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 16.dp),
-        textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Column(
+        modifier = modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.AltRoute,
+            contentDescription = null,
+            modifier = Modifier.size(32.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = stringResource(R.string.common_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
@@ -1669,11 +1665,12 @@ private fun HurgeProxyLoadingCard() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CircularProgressIndicator(
-            modifier = Modifier.size(28.dp),
-            strokeWidth = 3.dp,
+            modifier = Modifier.size(32.dp),
+            strokeWidth = 2.dp,
         )
         Text(
             text = stringResource(R.string.sing_box_proxies_loading),
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -1684,25 +1681,20 @@ private fun delayColor(
     delayStatus: HurgeProxyDelayStatus,
     delay: Int?,
 ): Color {
-    val darkTheme = isInDarkTheme()
     return when (delayStatus) {
         HurgeProxyDelayStatus.NotTested, HurgeProxyDelayStatus.Testing -> MaterialTheme.colorScheme.onSurfaceVariant
-        HurgeProxyDelayStatus.Failed -> if (darkTheme) Color(0xFFF12522) else Color(0xFFE94634)
+        HurgeProxyDelayStatus.Failed -> MaterialTheme.colorScheme.error
         HurgeProxyDelayStatus.Measured -> hurgeDelayTint(delay)
     }
 }
 
-private val HurgeProxyNodeCardHeight = 112.dp
-
-// Compact (multi-column) cards fit a two-line title, a 2dp gap and the 28dp protocol/delay line.
-private val HurgeProxyNodeCompactCardHeight = 90.dp
-private val HurgeProxyNodeCardTopPadding = 14.dp
-private val HurgeProxyNodeCardHorizontalPadding = 10.dp
+private val HurgeProxyNodeCardTopPadding = 12.dp
+private val HurgeProxyNodeCardHorizontalPadding = 12.dp
 private val HurgeProxyNodeCardPadding = PaddingValues(
     start = HurgeProxyNodeCardHorizontalPadding,
     top = HurgeProxyNodeCardTopPadding,
     end = HurgeProxyNodeCardHorizontalPadding,
-    bottom = 10.dp,
+    bottom = 0.dp,
 )
 private val HurgeProxyNodeSelectedIconSize = 20.dp
 
@@ -1711,5 +1703,5 @@ private val HurgeProxyNodeSelectedIconSize = 20.dp
 private fun hurgeProxyNodeSelectedIconEndInset(titleLineHeight: Dp): Dp =
     (HurgeProxyNodeCardTopPadding - HurgeProxyNodeCardHorizontalPadding +
         (titleLineHeight - HurgeProxyNodeSelectedIconSize) / 2).coerceAtLeast(0.dp)
-private val HurgeProxyNodeGridSpacing = 12.dp
+private val HurgeProxyNodeGridSpacing = 10.dp
 private val HurgeFloatingToolbarBottomSpacing = 16.dp
