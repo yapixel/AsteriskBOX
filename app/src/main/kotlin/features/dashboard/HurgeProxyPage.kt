@@ -464,9 +464,15 @@ fun HurgeProxyPage(
         val groupName = group.name
         val groupId = group.id.ifBlank { group.name }
         testingGroupNames = testingGroupNames + groupName
+        val timeoutMs = appState.connectionTestTimeoutMillis.toLong()
         services.appScope.launch(Dispatchers.Main.immediate) {
             try {
-                services.honkRuntime.probeDelay(HonkProbeRequest(target = HonkProbeTarget.group(groupId)))
+                services.honkRuntime.probeDelay(
+                    HonkProbeRequest(
+                        target = HonkProbeTarget.group(groupId),
+                        timeoutMs = timeoutMs,
+                    ),
+                )
                     .onSuccess { services.honkRuntime.refreshGroups() }
                     .onFailure { error -> tipNotifier.showError(error, delayFailedMessage) }
             } finally {
@@ -480,9 +486,15 @@ fun HurgeProxyPage(
         val proxyName = node.name
         val runtimeNodeId = node.runtimeId.ifBlank { node.name }
         testingNodeNames = testingNodeNames + proxyName
+        val timeoutMs = appState.connectionTestTimeoutMillis.toLong()
         services.appScope.launch(Dispatchers.Main.immediate) {
             try {
-                services.honkRuntime.probeDelay(HonkProbeRequest(target = HonkProbeTarget.node(runtimeNodeId)))
+                services.honkRuntime.probeDelay(
+                    HonkProbeRequest(
+                        target = HonkProbeTarget.node(runtimeNodeId),
+                        timeoutMs = timeoutMs,
+                    ),
+                )
                     .onSuccess { services.honkRuntime.refreshGroups() }
                     .onFailure { error -> tipNotifier.showError(error, delayFailedMessage) }
             } finally {
