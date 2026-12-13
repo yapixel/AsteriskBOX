@@ -6,6 +6,9 @@ package features.dashboard
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,13 +64,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -88,6 +96,7 @@ import app.AppServices
 import app.LocalAppServices
 import app.LocalAppStateStore
 import app.LocalIsWideScreen
+import app.LocalNavigator
 import app.LocalUpdateAppState
 import app.R
 import app.collectAppState
@@ -106,6 +115,7 @@ import app.modes.HurgeProxyLayoutSingle
 import app.modes.HurgeProxySortDefault
 import app.modes.HurgeProxySortDelay
 import app.modes.HurgeProxySortName
+import app.navigation.Route
 import app.selectableManagedOutbounds
 import app.withSelectorSelection
 import engine.honk.runtime.HonkProbeRequest
@@ -214,6 +224,19 @@ fun HurgeProxyPage(
         appState.selectors,
     ) {
         appState.currentManagedTagsByIdentity()
+    }
+    val editors = remember(appState.outbounds, appState.endpoints, appState.selectors, appState.outboundGroups) {
+        buildMap<String, Route> {
+            appState.outbounds.forEach { put(it.tag, Route.OutboundEdit(it.id, it.groupId, it.type)) }
+            appState.endpoints.forEach { put(it.tag, Route.EndpointEdit(it.id)) }
+            appState.selectors.forEach { put(it.tag, Route.SelectorEdit(it.id)) }
+            appState.outboundGroups.forEach {
+                put(managedOutboundGroupSelectorTag(it.id, it.name), Route.OutboundGroupEdit(it.id))
+            }
+        }
+    }
+    fun editRoute(tag: String): Route? {
+        return editors[tag] ?: editors[resolveRuntimeManagedTag(appState.outboundSelectionTag(tag), tagsByIdentity)]
     }
     val choicesWithLanding = remember(outboundChoices, landingTagsByMember, runtimeTags, tagsByIdentity, appState.outbounds) {
         val choicesByTag = outboundChoices.associateBy { it.tag }
@@ -514,6 +537,7 @@ fun HurgeProxyPage(
                             ProxyGroupTabs(
                                 groups = visibleProxies.groups,
                                 selectedGroupName = resolvedSelectedGroupName,
+                                editRoute = ::editRoute,
                                 onSelectedGroupNameChange = { selectedGroupName = it },
                                 onReselectCurrentGroup = { locateRequestTrigger++ },
                             )
@@ -656,7 +680,7 @@ fun HurgeProxyPage(
                                             fadeInSpec = AsteriskMotion.contentFade(),
                                             placementSpec = AsteriskMotion.contentPlacement(),
                                             fadeOutSpec = AsteriskMotion.fastEffects(),
-                                        ),
+                                        ).proxyEditor(editRoute(group.name)),
                                     )
                                 }
                                 if (expanded) {
@@ -710,7 +734,7 @@ fun HurgeProxyPage(
                                                 fadeInSpec = AsteriskMotion.contentFade(),
                                                 placementSpec = AsteriskMotion.contentPlacement(),
                                                 fadeOutSpec = AsteriskMotion.fastEffects(),
-                                            ).fillMaxWidth(),
+                                            ).fillMaxWidth().proxyEditor(editRoute(node.name)),
                                         )
                                     }
                                 }
@@ -816,7 +840,8 @@ fun HurgeProxyPage(
                                         HurgeProxyNodeCard(
                                             modifier = Modifier
                                                 .animateItem()
-                                                .fillMaxWidth(),
+                                                .fillMaxWidth()
+                                                .proxyEditor(editRoute(node.name)),
                                             node = node,
                                             displayName = pageDisplayNames[node.name]
                                                 ?: node.name.visibleRuntimeName(unavailableLabel),
@@ -861,6 +886,35 @@ fun HurgeProxyPage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.proxyEditor(route: Route?, beforeEdit: () -> Unit = {}): Modifier {
+    if (route == null) return this
+    val navigator = LocalNavigator.current
+    val haptics = LocalHapticFeedback.current
+    val label = stringResource(R.string.common_edit)
+    val edit = {
+        beforeEdit()
+        navigator.push(route)
+    }
+    return semantics {
+        onLongClick(label) {
+            edit()
+            true
+        }
+    }.pointerInput(route) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            edit()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
         }
     }
 }
@@ -1002,6 +1056,7 @@ private fun HurgeProxyServiceStoppedState(
 private fun ProxyGroupTabs(
     groups: List<HurgeProxyGroup>,
     selectedGroupName: String,
+    editRoute: (String) -> Route?,
     onSelectedGroupNameChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onReselectCurrentGroup: () -> Unit = {},
@@ -1067,6 +1122,7 @@ private fun ProxyGroupTabs(
                         onClick = { selectGroup(group) },
                         label = group.displayName,
                         modifier = Modifier
+                            .proxyEditor(editRoute(group.name))
                             .semantics { selected = group.name == selectedGroupName }
                             .onGloballyPositioned { coordinates ->
                                 val bounds = ProxyGroupTabBounds(
@@ -1113,7 +1169,9 @@ private fun ProxyGroupTabs(
                     selected = group.name == selectedGroupName,
                     onClick = { selectGroup(group) },
                     label = group.displayName,
-                    modifier = Modifier.semantics { selected = group.name == selectedGroupName },
+                    modifier = Modifier
+                        .proxyEditor(editRoute(group.name)) { showGroupPicker = false }
+                        .semantics { selected = group.name == selectedGroupName },
                 )
             }
         }
