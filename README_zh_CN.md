@@ -40,12 +40,6 @@ adb shell am broadcast -n app.hurge.io/features.automation.BroadcastControlRecei
 
 ## 开发
 
-构建前初始化雷达 UI 子模块（`third_party/atpd` 与 `third_party/honk` 仅在构建原生二进制时需要）：
-
-```bash
-git submodule update --init radar-ui
-```
-
 应用从 `app/src/main/jniLibs/arm64-v8a` 打包 `libatpd.so` 与 `libhonk_core.so`。CI 从固定版本的 `third_party` 子模块构建二者；本地构建时请按相同方式构建（见 `.github/workflows/ci.yml`）或从 CI 产物复制。仅支持 `arm64-v8a`。
 
 ```bash

@@ -40,12 +40,6 @@ Updates run in the background without starting the proxy. Broadcast delivery doe
 
 ## Development
 
-Initialize the radar UI submodule before building (`third_party/atpd` and `third_party/honk` are only needed to build the native binaries):
-
-```bash
-git submodule update --init radar-ui
-```
-
 The app packages `libatpd.so` and `libhonk_core.so` from `app/src/main/jniLibs/arm64-v8a`. CI builds both from the pinned `third_party` submodules; for a local build, build them the same way (see `.github/workflows/ci.yml`) or copy them from a CI artifact. The only supported ABI is `arm64-v8a`.
 
 ```bash

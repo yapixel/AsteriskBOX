@@ -298,9 +298,6 @@ jobs:
           submodules: false
           persist-credentials: false
 
-      - name: Init radar-ui submodule
-        run: git submodule update --init --depth 1 radar-ui
-
       - name: Download libatpd.so
         uses: actions/download-artifact@v8
         with:

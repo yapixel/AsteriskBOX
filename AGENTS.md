@@ -7,7 +7,7 @@ This document applies to this repository and all of its subdirectories. Current 
 - Application ID: `app.hurge.io`. Debug builds append `.debug` and take the DEV-badged launcher icon from `app/src/debug/res`, so a debug build installs next to a release build. Both builds share `/data/adb/hurge` and the boot script, so either can stop or overwrite the other's ROOT session.
 - Hurge is ROOT-only. There is no VPN Service path and no `:service` process; everything runs in the app process.
 - `app/`: Android application, Compose UI, data layer, ROOT orchestration (`engine/proxy`), the atpd adapter (`engine/atpd`), and the honk adapter (`engine/honk`).
-- `radar-ui/`: the world radar map (submodule `midori-radar-ui`).
+- `radar-ui/`: standalone Gradle module for the world radar map (`midori.radar.ui`).
 - `third_party/atpd` and `third_party/honk`: pinned sources of the native binaries. CI builds `libatpd.so` and `libhonk_core.so` from them into `app/src/main/jniLibs/arm64-v8a`; Gradle does not build them. `arm64-v8a` is the only ABI.
 - `buildSrc/`: versions, package name, SDK levels, dependency versions, and build conventions.
 
