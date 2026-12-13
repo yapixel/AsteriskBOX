@@ -49,7 +49,6 @@ import app.LocalAppStateStore
 import app.R
 import app.collectAppState
 import engine.honk.runtime.HonkDatapathDiagnostics
-import features.monitoring.CopyableMonitoringValue
 import features.monitoring.MonitoringIntent
 import features.monitoring.MonitoringScaffold
 import features.monitoring.MonitoringSectionCard
@@ -58,6 +57,7 @@ import features.monitoring.ObserveMonitoring
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
+import ui.components.CopyableValue
 import ui.icons.AsteriskIcons as Icons
 import ui.layout.LocalAdaptiveWindow
 import ui.layout.rememberPageGutter
@@ -636,12 +636,14 @@ private fun PublicAddressValues(
             )
         }
         val location = result.locationSummary(formatCloudflareColo(result.colo)).ifBlank { result.countryCode }
-        val flag = countryCodeToEmoji(result.countryCode)
-        CopyableProbeText(
-            location,
-            typography.bodyMedium.copy(color = scheme.primary),
-            label = listOf(flag, location).filter(String::isNotBlank).joinToString(" "),
-        )
+        if (location.isNotBlank()) {
+            val flag = countryCodeToEmoji(result.countryCode)
+            val locationStyle = typography.bodyMedium.copy(color = scheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (flag.isNotBlank()) Text("$flag ", style = locationStyle)
+                CopyableProbeText(location, locationStyle)
+            }
+        }
         val detailStyle = typography.bodyMedium.copy(color = scheme.onSurfaceVariant)
         CopyableProbeText(result.asn, detailStyle)
         CopyableProbeText(result.isp, detailStyle)
@@ -669,29 +671,25 @@ private fun PublicAddressValues(
 private fun CopyableProbeText(
     value: String,
     style: TextStyle,
-    label: String = value,
 ) {
     if (value.isBlank()) return
-    CopyableMonitoringValue(value) {
-        Text(text = label, style = style)
+    CopyableValue(value, inset = 4.dp) {
+        Text(text = value, style = style)
     }
 }
 
 @Composable
 private fun CopyableRows(label: String, values: List<String>) {
     if (values.isEmpty()) {
-        MonitoringValueRow(label = label, value = "—", verticalAlignment = Alignment.CenterVertically)
+        MonitoringValueRow(label = label, value = "—")
     } else {
         values.forEach { value ->
-            CopyableMonitoringValue(value) {
-                MonitoringValueRow(
-                    label = label,
-                    value = value,
-                    monospace = true,
-                    valueMaxLines = Int.MAX_VALUE,
-                    verticalAlignment = Alignment.CenterVertically,
-                )
-            }
+            MonitoringValueRow(
+                label = label,
+                value = value,
+                monospace = true,
+                valueMaxLines = Int.MAX_VALUE,
+            )
         }
     }
 }
