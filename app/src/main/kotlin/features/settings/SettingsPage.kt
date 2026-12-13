@@ -414,9 +414,6 @@ private fun SettingsContent(
                     honkLanInterface = appState.honkLanInterface,
                     honkPreconnectNodeCount = appState.honkPreconnectNodeCount,
                     honkUtlsEnabled = appState.honkTlsImplementation.equals("utls", ignoreCase = true),
-                    honkTlsFragment = appState.honkTlsFragment,
-                    honkMptcp = appState.honkMptcp,
-                    honkDisableWaitingNetwork = appState.honkDisableWaitingNetwork,
                     honkShutdownWaitConnections = appState.honkShutdownWaitConnections,
                     coreLogLevel = appState.coreLogLevel,
                     honkNativeApiPort = resolvedApiPort,
@@ -436,21 +433,6 @@ private fun SettingsContent(
                         val next = if (enabled) "utls" else "tls"
                         if (next != appState.honkTlsImplementation) {
                             updateAppState { state -> state.copy(honkTlsImplementation = next) }
-                        }
-                    },
-                    onHonkTlsFragmentChange = { enabled ->
-                        if (enabled != appState.honkTlsFragment) {
-                            updateAppState { state -> state.copy(honkTlsFragment = enabled) }
-                        }
-                    },
-                    onHonkMptcpChange = { enabled ->
-                        if (enabled != appState.honkMptcp) {
-                            updateAppState { state -> state.copy(honkMptcp = enabled) }
-                        }
-                    },
-                    onHonkDisableWaitingNetworkChange = { enabled ->
-                        if (enabled != appState.honkDisableWaitingNetwork) {
-                            updateAppState { state -> state.copy(honkDisableWaitingNetwork = enabled) }
                         }
                     },
                     onHonkShutdownWaitConnectionsChange = { enabled ->

@@ -21,7 +21,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.R
-import features.settings.ConnectionTestConcurrentBounds
 import features.settings.ConnectionTestTimeoutBounds
 import features.settings.ConnectionTestTimeoutStepMillis
 import features.settings.isValidConnectionTestUrl
@@ -29,7 +28,6 @@ import features.settings.ConnectionTestSettingsDraft
 import kotlin.math.roundToInt
 import ui.components.AsteriskCancelButton
 import ui.components.AsteriskSaveButton
-import ui.icons.AsteriskIcons as Icons
 
 /** Edits a draft; only the explicit save action publishes settings. */
 @Composable
@@ -74,36 +72,12 @@ internal fun ConnectionTestSettingsBottomSheet(
                     ),
                 )
                 IntSliderPreference(
-                    title = stringResource(R.string.connection_test_concurrent),
-                    value = draft.concurrent,
-                    onValueChange = { onDraftChange(draft.copy(concurrent = it)) },
-                    valueRange = ConnectionTestConcurrentBounds.min..ConnectionTestConcurrentBounds.max,
-                    // One stop per integer across 1..32.
-                    steps = ConnectionTestConcurrentBounds.max - ConnectionTestConcurrentBounds.min - 1,
-                )
-
-                IntSliderPreference(
                     title = stringResource(R.string.connection_test_timeout),
                     value = draft.timeoutMillis,
                     onValueChange = { onDraftChange(draft.copy(timeoutMillis = it)) },
                     valueRange = ConnectionTestTimeoutBounds.min..ConnectionTestTimeoutBounds.max,
                     steps = (ConnectionTestTimeoutBounds.max - ConnectionTestTimeoutBounds.min) /
                         ConnectionTestTimeoutStepMillis - 1,
-                )
-
-                SwitchPreference(
-                    title = stringResource(R.string.connection_test_unified_delay),
-                    icon = Icons.Rounded.Speed,
-                    summary = stringResource(R.string.connection_test_unified_delay_summary),
-                    checked = draft.unifiedDelay,
-                    onCheckedChange = { onDraftChange(draft.copy(unifiedDelay = it)) },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.connection_test_ignore_handshake_time),
-                    icon = Icons.Rounded.Speed,
-                    summary = stringResource(R.string.connection_test_ignore_handshake_time_summary),
-                    checked = draft.ignoreHandshakeTime,
-                    onCheckedChange = { onDraftChange(draft.copy(ignoreHandshakeTime = it)) },
                 )
             }
         }

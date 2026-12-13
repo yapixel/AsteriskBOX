@@ -401,14 +401,9 @@
     <string name="sing_box_proxies_title">Proxies</string>
 
     <!-- Connection test -->
-    <string name="connection_test_concurrent">Test concurrency</string>
-    <string name="connection_test_ignore_handshake_time">Ignore handshake time</string>
-    <string name="connection_test_ignore_handshake_time_summary">Start the timer after the TCP/TLS handshake completes</string>
     <string name="connection_test_settings_summary">Tune how the URL test measures delay</string>
     <string name="connection_test_settings_title">Connection test</string>
     <string name="connection_test_timeout">Test timeout (ms)</string>
-    <string name="connection_test_unified_delay">Unified delay</string>
-    <string name="connection_test_unified_delay_summary">Measure the second request on a kept session, hiding the one-off handshake cost</string>
     <string name="connection_test_url">Test URL</string>
     <string name="connection_test_url_invalid">Enter a valid HTTP or HTTPS URL</string>
 
@@ -1594,12 +1589,6 @@
     <string name="settings_honk_preconnect_summary">Number of proxy nodes warmed on startup to reduce first-packet latency (0 disables)</string>
     <string name="settings_honk_utls">uTLS fingerprint</string>
     <string name="settings_honk_utls_summary">Use uTLS (chrome_auto) to imitate browser TLS handshakes</string>
-    <string name="settings_honk_tls_fragment">TLS fragment</string>
-    <string name="settings_honk_tls_fragment_summary">Split TLS ClientHello records to resist SNI inspection</string>
-    <string name="settings_honk_mptcp">MPTCP</string>
-    <string name="settings_honk_mptcp_summary">Enable Multipath TCP for proxy dials when supported by the kernel</string>
-    <string name="settings_honk_disable_waiting_network">Skip network wait on boot</string>
-    <string name="settings_honk_disable_waiting_network_summary">Do not block honk startup waiting for a default route (recommended on Android)</string>
     <string name="settings_honk_shutdown_wait">Graceful connection drain</string>
     <string name="settings_honk_shutdown_wait_summary">Allow active connections up to 5s to finish cleanly when stopping honk</string>
     <string name="settings_honk_native_api_port">Native API port</string>

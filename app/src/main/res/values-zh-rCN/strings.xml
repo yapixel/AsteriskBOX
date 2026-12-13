@@ -398,14 +398,9 @@
     <string name="sing_box_proxies_title">代理</string>
 
     <!-- Connection test -->
-    <string name="connection_test_concurrent">测试并发</string>
-    <string name="connection_test_ignore_handshake_time">忽略握手时间</string>
-    <string name="connection_test_ignore_handshake_time_summary">在 TCP/TLS 握手完成后再开始计时</string>
     <string name="connection_test_settings_summary">调整 URL 延迟测试行为</string>
     <string name="connection_test_settings_title">连接测试</string>
     <string name="connection_test_timeout">测试超时（ms）</string>
-    <string name="connection_test_unified_delay">统一延迟</string>
-    <string name="connection_test_unified_delay_summary">计算 RTT，消除连接握手等带来的不同类型节点延迟差异</string>
     <string name="connection_test_url">测试链接</string>
     <string name="connection_test_url_invalid">请输入合法的 HTTP 或 HTTPS 链接</string>
 
@@ -1573,12 +1568,6 @@
     <string name="settings_honk_preconnect_summary">启动时预先建连热池以降低首包延迟（选 0 关闭更省电）</string>
     <string name="settings_honk_utls">uTLS 指纹伪装</string>
     <string name="settings_honk_utls_summary">使用 uTLS（chrome_auto）模拟主流浏览器 TLS 握手特征</string>
-    <string name="settings_honk_tls_fragment">TLS 分片</string>
-    <string name="settings_honk_tls_fragment_summary">分片发送 TLS ClientHello 以对抗 SNI 阻断</string>
-    <string name="settings_honk_mptcp">MPTCP 多路径</string>
-    <string name="settings_honk_mptcp_summary">内核支持时为代理出站启用 Multipath TCP</string>
-    <string name="settings_honk_disable_waiting_network">跳过开机等网阻塞</string>
-    <string name="settings_honk_disable_waiting_network_summary">启动时不阻塞等待默认路由就绪，避免开机/切网超时（Android 推荐开启）</string>
     <string name="settings_honk_shutdown_wait">优雅停机连接收尾</string>
     <string name="settings_honk_shutdown_wait_summary">停止 honk 时最多等待 5 秒让在途连接自然结束，减少瞬间断连</string>
     <string name="settings_honk_native_api_port">Native API 端口</string>

@@ -191,10 +191,6 @@ internal class AppSettingsPreferences(
                 KeyHonkLanInterface,
                 defaults.honkLanInterface,
             ) ?: defaults.honkLanInterface).trim(),
-            honkDisableWaitingNetwork = preferences.getBoolean(
-                KeyHonkDisableWaitingNetwork,
-                defaults.honkDisableWaitingNetwork,
-            ),
             honkShutdownWaitConnections = preferences.getBoolean(
                 KeyHonkShutdownWaitConnections,
                 defaults.honkShutdownWaitConnections,
@@ -211,14 +207,6 @@ internal class AppSettingsPreferences(
                 KeyHonkUtlsImitate,
                 defaults.honkUtlsImitate,
             ) ?: defaults.honkUtlsImitate).trim().ifEmpty { "chrome_auto" },
-            honkTlsFragment = preferences.getBoolean(
-                KeyHonkTlsFragment,
-                defaults.honkTlsFragment,
-            ),
-            honkMptcp = preferences.getBoolean(
-                KeyHonkMptcp,
-                defaults.honkMptcp,
-            ),
             enableLocalDns = preferences.getBoolean(KeyEnableLocalDns, defaults.enableLocalDns),
             localProxyPort = preferences.getString(KeyLocalProxyPort, defaults.localProxyPort)
                 ?: defaults.localProxyPort,
@@ -520,13 +508,10 @@ internal const val KeyAtpdTcpCongestion = "atpd_tcp_congestion"
 internal const val KeyHonkDialMode = "honk_dial_mode"
 internal const val KeyHonkWanInterface = "honk_wan_interface"
 internal const val KeyHonkLanInterface = "honk_lan_interface"
-internal const val KeyHonkDisableWaitingNetwork = "honk_disable_waiting_network"
 internal const val KeyHonkShutdownWaitConnections = "honk_shutdown_wait_connections"
 internal const val KeyHonkPreconnectNodeCount = "honk_preconnect_node_count"
 internal const val KeyHonkTlsImplementation = "honk_tls_implementation"
 internal const val KeyHonkUtlsImitate = "honk_utls_imitate"
-internal const val KeyHonkTlsFragment = "honk_tls_fragment"
-internal const val KeyHonkMptcp = "honk_mptcp"
 internal const val KeyEnableLocalDns = "enable_local_dns"
 internal const val KeyLocalProxyPort = "local_proxy_port"
 internal const val KeyEnableDynamicLocalProxyPort = "enable_dynamic_local_proxy_port"

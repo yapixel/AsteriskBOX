@@ -42,7 +42,7 @@ class HonkDaeCompilerTest {
         assertTrue(dae.contains("global {"))
         assertTrue(dae.contains("wan_interface: auto"))
         assertTrue(dae.contains("nfqueue_enable: false"))
-        assertTrue(dae.contains("disable_waiting_network: true"))
+        assertFalse(dae.contains("disable_waiting_network:"))
         assertTrue(dae.contains("shutdown_wait_connections: true"))
         assertTrue(dae.contains("data_dir: '/data/adb/hurge/data'"))
         assertFalse(dae.contains("log_file:"))
@@ -65,7 +65,7 @@ class HonkDaeCompilerTest {
     }
 
     @Test
-    fun advancedGlobalOptionsEmitLanPreconnectUtlsFragmentAndMptcp() {
+    fun advancedGlobalOptionsEmitLanPreconnectAndUtls() {
         val result = HonkDaeCompiler.compile(
             state = PersistedAppState(),
             apiPort = 9527,
@@ -77,8 +77,6 @@ class HonkDaeCompilerTest {
                 udpWarmNodeCount = 2,
                 tlsImplementation = "utls",
                 utlsImitate = "chrome_auto",
-                tlsFragment = true,
-                mptcp = true,
             ),
         )
         val dae = result.daeText
@@ -87,8 +85,8 @@ class HonkDaeCompilerTest {
         assertTrue(dae.contains("udp_warm_node_count: 2"))
         assertTrue(dae.contains("tls_implementation: utls"))
         assertTrue(dae.contains("utls_imitate: chrome_auto"))
-        assertTrue(dae.contains("tls_fragment: true"))
-        assertTrue(dae.contains("mptcp: true"))
+        assertFalse(dae.contains("tls_fragment:"))
+        assertFalse(dae.contains("mptcp:"))
     }
 
     @Test

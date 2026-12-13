@@ -1456,9 +1456,6 @@ internal object HonkDaeCompiler {
         appendLine("    data_dir: ${HonkDaeQuoting.quoteSingle(options.dataDir)}")
         appendLine("    dial_mode: $dialMode")
         appendLine("    nfqueue_enable: false")
-        if (options.disableWaitingNetwork) {
-            appendLine("    disable_waiting_network: true")
-        }
         if (options.shutdownWaitConnections) {
             appendLine("    shutdown_wait_connections: true")
         }
@@ -1477,12 +1474,6 @@ internal object HonkDaeCompiler {
             val imitate = HonkDaeQuoting.stripControlChars(options.utlsImitate).trim()
                 .ifEmpty { "chrome_auto" }
             appendLine("    utls_imitate: ${HonkDaeQuoting.quoteIfNeeded(imitate)}")
-        }
-        if (options.tlsFragment) {
-            appendLine("    tls_fragment: true")
-        }
-        if (options.mptcp) {
-            appendLine("    mptcp: true")
         }
         if (bootstrap.isNotEmpty()) {
             appendLine("    bootstrap_resolver: ${HonkDaeQuoting.quoteSingle(bootstrap)}")

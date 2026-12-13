@@ -270,9 +270,6 @@ internal fun SettingsHonkSection(
     honkLanInterface: String,
     honkPreconnectNodeCount: String,
     honkUtlsEnabled: Boolean,
-    honkTlsFragment: Boolean,
-    honkMptcp: Boolean,
-    honkDisableWaitingNetwork: Boolean,
     honkShutdownWaitConnections: Boolean,
     coreLogLevel: String,
     honkNativeApiPort: Int,
@@ -282,9 +279,6 @@ internal fun SettingsHonkSection(
     onOpenLanInterface: () -> Unit,
     onHonkPreconnectNodeCountChange: (String) -> Unit,
     onHonkUtlsEnabledChange: (Boolean) -> Unit,
-    onHonkTlsFragmentChange: (Boolean) -> Unit,
-    onHonkMptcpChange: (Boolean) -> Unit,
-    onHonkDisableWaitingNetworkChange: (Boolean) -> Unit,
     onHonkShutdownWaitConnectionsChange: (Boolean) -> Unit,
     onCoreLogLevelChange: (String) -> Unit,
     onOpenNativeApiPort: () -> Unit,
@@ -353,30 +347,6 @@ internal fun SettingsHonkSection(
             summary = stringResource(R.string.settings_honk_utls_summary),
             checked = honkUtlsEnabled,
             onCheckedChange = onHonkUtlsEnabledChange,
-            accent = IconAccent.MaskGreen,
-        )
-        SwitchPreference(
-            title = stringResource(R.string.settings_honk_tls_fragment),
-            icon = Icons.Rounded.VpnLock,
-            summary = stringResource(R.string.settings_honk_tls_fragment_summary),
-            checked = honkTlsFragment,
-            onCheckedChange = onHonkTlsFragmentChange,
-            accent = IconAccent.MaskCyan,
-        )
-        SwitchPreference(
-            title = stringResource(R.string.settings_honk_mptcp),
-            icon = Icons.Rounded.Hub,
-            summary = stringResource(R.string.settings_honk_mptcp_summary),
-            checked = honkMptcp,
-            onCheckedChange = onHonkMptcpChange,
-            accent = IconAccent.MaskBlueVariant,
-        )
-        SwitchPreference(
-            title = stringResource(R.string.settings_honk_disable_waiting_network),
-            icon = Icons.Rounded.TravelExplore,
-            summary = stringResource(R.string.settings_honk_disable_waiting_network_summary),
-            checked = honkDisableWaitingNetwork,
-            onCheckedChange = onHonkDisableWaitingNetworkChange,
             accent = IconAccent.MaskGreen,
         )
         SwitchPreference(
