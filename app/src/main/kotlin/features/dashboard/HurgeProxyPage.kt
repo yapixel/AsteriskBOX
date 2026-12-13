@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +49,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -651,6 +653,7 @@ fun HurgeProxyPage(
                                 ) {
                                     HurgeProxyGroupCard(
                                         group = group,
+                                        editor = editRoute(group.name),
                                         currentDisplayName = displayNames[currentName]
                                             ?: currentName.visibleRuntimeName(unavailableLabel),
                                         expanded = expanded,
@@ -680,7 +683,7 @@ fun HurgeProxyPage(
                                             fadeInSpec = AsteriskMotion.contentFade(),
                                             placementSpec = AsteriskMotion.contentPlacement(),
                                             fadeOutSpec = AsteriskMotion.fastEffects(),
-                                        ).proxyEditor(editRoute(group.name)),
+                                        ),
                                     )
                                 }
                                 if (expanded) {
@@ -891,7 +894,11 @@ fun HurgeProxyPage(
 }
 
 @Composable
-private fun Modifier.proxyEditor(route: Route?, beforeEdit: () -> Unit = {}): Modifier {
+private fun Modifier.proxyEditor(
+    route: Route?,
+    requireUnconsumed: Boolean = false,
+    beforeEdit: () -> Unit = {},
+): Modifier {
     if (route == null) return this
     val navigator = LocalNavigator.current
     val haptics = LocalHapticFeedback.current
@@ -907,7 +914,7 @@ private fun Modifier.proxyEditor(route: Route?, beforeEdit: () -> Unit = {}): Mo
         }
     }.pointerInput(route) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = requireUnconsumed)
             awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             edit()
@@ -922,6 +929,7 @@ private fun Modifier.proxyEditor(route: Route?, beforeEdit: () -> Unit = {}): Mo
 @Composable
 private fun HurgeProxyGroupCard(
     group: HurgeProxyGroup,
+    editor: Route?,
     currentDisplayName: String,
     expanded: Boolean,
     testing: Boolean,
@@ -947,7 +955,10 @@ private fun HurgeProxyGroupCard(
         },
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .proxyEditor(editor, requireUnconsumed = true)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1446,7 +1457,12 @@ private fun HurgeProxyNodeCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
     ) {
-        Column(Modifier.fillMaxWidth().padding(HurgeProxyNodeCardPadding)) {
+        val delayInteractions = remember { MutableInteractionSource() }
+        Column(
+            Modifier.fillMaxWidth()
+                .indication(delayInteractions, ripple(bounded = false))
+                .padding(HurgeProxyNodeCardPadding),
+        ) {
             val titleStyle = if (compact) {
                 MaterialTheme.typography.titleSmall.copy(
                     fontSize = 13.sp,
@@ -1489,6 +1505,7 @@ private fun HurgeProxyNodeCard(
                 }
             }
             ProtocolDelayLine(
+                interactions = delayInteractions,
                 protocol = protocolType,
                 delay = node.delay,
                 delayStatus = delayStatus,
@@ -1504,6 +1521,7 @@ private fun HurgeProxyNodeCard(
 
 @Composable
 private fun ProtocolDelayLine(
+    interactions: MutableInteractionSource,
     protocol: String,
     delay: Int?,
     delayStatus: HurgeProxyDelayStatus,
@@ -1528,10 +1546,16 @@ private fun ProtocolDelayLine(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(ui.theme.AsteriskShapeTokens.Pill)
             .then(
-                if (enabled) Modifier.clickable(enabled = !testing, role = Role.Button, onClick = onClick)
-                else Modifier,
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = interactions,
+                        indication = null,
+                        enabled = !testing,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else Modifier,
             ),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
