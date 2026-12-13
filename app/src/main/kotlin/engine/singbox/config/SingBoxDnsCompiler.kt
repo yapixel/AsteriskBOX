@@ -510,7 +510,7 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putRouteOptions(ruleSta
     }
 }
 
-private fun parsePredefinedHosts(values: List<String>): Map<String, List<String>> =
+internal fun parsePredefinedHosts(values: List<String>): Map<String, List<String>> =
     buildMap {
         values.forEach { entry ->
             val separator = entry.indexOf('=')
