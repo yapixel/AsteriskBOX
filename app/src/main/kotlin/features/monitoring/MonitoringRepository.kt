@@ -32,6 +32,8 @@ import features.monitoring.network.PublicProbeProxy
 import features.monitoring.network.applyPublicProbeAttempt
 import features.monitoring.network.applyPublicProbeAttempts
 import features.monitoring.resource.AndroidProcessStatsSource
+import features.monitoring.resource.AppProcessStatsReading
+import features.monitoring.resource.ProcessStatsReading
 import features.monitoring.resource.ProcessStatsSample
 import features.monitoring.resource.ProcessStatsSourceKind
 import features.monitoring.resource.ProcessTickSnapshot
@@ -92,6 +94,11 @@ internal class MonitoringRepository(
     private val dnsCollector by lazy { DnsMonitorCollector(context.applicationContext) }
     private var previousProcessSnapshot: ProcessTickSnapshot? = null
     private var previousProcessSource: ProcessStatsSourceKind? = null
+    private var previousSupervisorSnapshot: ProcessTickSnapshot? = null
+    private var previousAppSnapshot: ProcessTickSnapshot? = null
+    private var previousAppKeys: List<Pair<Int, Long>> = emptyList()
+    private var previousAppTicksFromProcStat: Boolean? = null
+    private var lastProcessSampleElapsedMillis: Long = 0L
     private var trackedSessionPid: Int? = null
     private var trackedSessionStartMillis: Long = 0L
     private var previousSessionUptimeSec: Long = 0L
@@ -377,28 +384,89 @@ internal class MonitoringRepository(
         launch { collectMemoryStats(maxOf(intervalMillis, MemoryMonitoringIntervalMillis)) }
     }
 
+    private fun resetProcessBaselines() {
+        previousProcessSnapshot = null
+        previousProcessSource = null
+        previousSupervisorSnapshot = null
+        previousAppSnapshot = null
+        previousAppKeys = emptyList()
+        previousAppTicksFromProcStat = null
+        lastProcessSampleElapsedMillis = 0L
+    }
+
     private suspend fun collectProcessStats(
         intervalMillis: Long,
         recordHistory: Boolean,
     ) {
-        while (currentCoroutineContext().isActive) {
-            val appState = stateStore.state.value
-            if (!appState.proxyRunning) {
-                previousProcessSnapshot = null
-                previousProcessSource = null
-                mutableState.update { current ->
-                    current.copy(
-                        resource = current.resource.copy(
-                            cpuPercent = null,
-                            source = null,
-                            uptimeMillis = null,
-                            uptimeMeasuredAtElapsedMillis = 0L,
-                            processId = null,
-                        ),
+        resetProcessBaselines()
+        try {
+            while (currentCoroutineContext().isActive) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val maxSampleGapMillis = maxOf(intervalMillis * 4L, 10_000L)
+                if (lastProcessSampleElapsedMillis > 0L && nowElapsed - lastProcessSampleElapsedMillis > maxSampleGapMillis) {
+                    resetProcessBaselines()
+                }
+                lastProcessSampleElapsedMillis = nowElapsed
+                val appState = stateStore.state.value
+                val bundle = processStatsSource.read(appState)
+                val appBaselineFresh = previousAppSnapshot == null
+                val appUsage = computeAppUsage(bundle.app)
+                val supervisorReading = bundle.supervisor
+                val supervisorBaselineFresh = previousSupervisorSnapshot == null
+                val sameSupervisorProcess = previousSupervisorSnapshot != null && supervisorReading != null &&
+                    previousSupervisorSnapshot?.pid == supervisorReading.snapshot.pid &&
+                    previousSupervisorSnapshot?.startTimeTicks == supervisorReading.snapshot.startTimeTicks
+                val supervisorCpuPercent = supervisorReading?.let { current ->
+                    calculateProcessCpuPercent(
+                        previous = previousSupervisorSnapshot,
+                        current = current.snapshot,
+                        uptimeMillis = current.uptimeMillis,
                     )
                 }
-            } else {
-                val reading = processStatsSource.read(appState)
+                if (supervisorReading != null) {
+                    previousSupervisorSnapshot = supervisorReading.snapshot
+                } else if (bundle.supervisorPid == null) {
+                    previousSupervisorSnapshot = null
+                }
+
+                if (!appState.proxyRunning) {
+                    previousProcessSnapshot = null
+                    previousProcessSource = null
+                    mutableState.update { current ->
+                        val previousSupervisorUsage = current.resource.processes
+                            .firstOrNull { it.kind == ProcessKind.Supervisor }
+                        val supervisorPidUnchanged = bundle.supervisorPid != null &&
+                            previousSupervisorUsage?.pids == listOf(bundle.supervisorPid)
+                        val supervisorUsage = resolveSupervisorUsage(
+                            previousSupervisorUsage = previousSupervisorUsage,
+                            supervisorReading = supervisorReading,
+                            supervisorCpuPercent = supervisorCpuPercent,
+                            sameSupervisorProcess = sameSupervisorProcess,
+                            supervisorPidUnchanged = supervisorPidUnchanged,
+                        )
+                        current.copy(
+                            resource = current.resource.copy(
+                                cpuPercent = null,
+                                source = null,
+                                uptimeMillis = null,
+                                uptimeMeasuredAtElapsedMillis = 0L,
+                                processId = null,
+                                processes = listOf(ProcessUsage(ProcessKind.Core), supervisorUsage, appUsage),
+                            ),
+                        )
+                    }
+                    val needsFastSample = (supervisorBaselineFresh && supervisorReading != null) ||
+                        (appBaselineFresh && bundle.app != null)
+                    val nextDelayMillis = if (needsFastSample) {
+                        minOf(intervalMillis, InitialCpuSampleGapMillis)
+                    } else {
+                        intervalMillis
+                    }
+                    delay(nextDelayMillis.milliseconds)
+                    continue
+                }
+
+                val reading = bundle.core
                 val baseline = previousProcessSnapshot.takeIf {
                     previousProcessSource == reading?.source
                 }
@@ -419,15 +487,39 @@ internal class MonitoringRepository(
                 val timestampMillis = System.currentTimeMillis()
                 mutableState.update { current ->
                     val latestAppState = stateStore.state.value
+                    val previousCoreUsage = current.resource.processes.firstOrNull { it.kind == ProcessKind.Core }
+                    val previousSupervisorUsage = current.resource.processes.firstOrNull { it.kind == ProcessKind.Supervisor }
+                    val supervisorPidUnchanged = bundle.supervisorPid != null &&
+                        previousSupervisorUsage?.pids == listOf(bundle.supervisorPid)
+                    val supervisorUsage = resolveSupervisorUsage(
+                        previousSupervisorUsage = previousSupervisorUsage,
+                        supervisorReading = supervisorReading,
+                        supervisorCpuPercent = supervisorCpuPercent,
+                        sameSupervisorProcess = sameSupervisorProcess,
+                        supervisorPidUnchanged = supervisorPidUnchanged,
+                    )
                     if (!latestAppState.proxyRunning) {
-                        return@update current
+                        return@update current.copy(
+                            resource = current.resource.copy(
+                                processes = listOf(ProcessUsage(ProcessKind.Core), supervisorUsage, appUsage),
+                            ),
+                        )
                     }
                     val fallbackResource = current.resource
-                    val memoryBytes = reading?.memoryBytes ?: current.resource.memoryBytes
+                    val resolvedCpuPercent = when {
+                        cpuPercent != null -> cpuPercent
+                        reading == null || sameProcess -> fallbackResource.cpuPercent
+                        else -> null
+                    }
+                    val coreMemoryBytes = reading?.memoryBytes
+                        ?: previousCoreUsage?.takeIf { reading != null && it.pids == listOf(reading.snapshot.pid) }?.memoryBytes
+                    val totalMemoryBytes = coreMemoryBytes?.let { coreMem ->
+                        coreMem + (appUsage.memoryBytes ?: readSelfProcessRssBytes())
+                    } ?: current.resource.memoryBytes
                     val sample = ProcessStatsSample(
                         timestampMillis = timestampMillis,
-                        cpuPercent = cpuPercent,
-                        memoryBytes = memoryBytes,
+                        cpuPercent = resolvedCpuPercent,
+                        memoryBytes = totalMemoryBytes,
                     )
                     val history = if (recordHistory) {
                         val previousSamples = current.resource.oneHourSamples.takeIf {
@@ -437,14 +529,21 @@ internal class MonitoringRepository(
                     } else {
                         null
                     }
+                    val coreUsage = when {
+                        reading != null -> ProcessUsage(
+                            kind = ProcessKind.Core,
+                            pids = listOf(reading.snapshot.pid),
+                            cpuPercent = resolvedCpuPercent,
+                            memoryBytes = coreMemoryBytes,
+                        )
+                        previousCoreUsage != null && previousCoreUsage.pids.isNotEmpty() ->
+                            previousCoreUsage.copy(cpuPercent = resolvedCpuPercent)
+                        else -> ProcessUsage(ProcessKind.Core)
+                    }
                     current.copy(
                         resource = current.resource.copy(
-                            cpuPercent = when {
-                                cpuPercent != null -> cpuPercent
-                                reading == null || sameProcess -> fallbackResource.cpuPercent
-                                else -> null
-                            },
-                            memoryBytes = memoryBytes,
+                            cpuPercent = resolvedCpuPercent,
+                            memoryBytes = totalMemoryBytes,
                             memoryLimitBytes = current.resource.memoryLimitBytes,
                             source = reading?.source ?: fallbackResource.source,
                             uptimeMillis = reading?.uptimeMillis ?: fallbackResource.uptimeMillis,
@@ -457,19 +556,66 @@ internal class MonitoringRepository(
                             sampleIntervalMillis = intervalMillis,
                             fifteenMinuteSamples = history?.fifteenMinutes.orEmpty(),
                             oneHourSamples = history?.oneHour.orEmpty(),
+                            processes = listOf(coreUsage, supervisorUsage, appUsage),
                         ),
                     )
                 }
-                val nextDelayMillis = if (baseline == null && reading != null) {
+                val needsFastSample = (baseline == null && reading != null) ||
+                    (supervisorBaselineFresh && supervisorReading != null) ||
+                    (appBaselineFresh && bundle.app != null)
+                val nextDelayMillis = if (needsFastSample) {
                     minOf(intervalMillis, InitialCpuSampleGapMillis)
                 } else {
                     intervalMillis
                 }
                 delay(nextDelayMillis.milliseconds)
-                continue
             }
-            delay(intervalMillis.milliseconds)
+        } finally {
+            resetProcessBaselines()
         }
+    }
+
+    private fun resolveSupervisorUsage(
+        previousSupervisorUsage: ProcessUsage?,
+        supervisorReading: ProcessStatsReading?,
+        supervisorCpuPercent: Double?,
+        sameSupervisorProcess: Boolean,
+        supervisorPidUnchanged: Boolean,
+    ): ProcessUsage = when {
+        supervisorReading != null -> ProcessUsage(
+            kind = ProcessKind.Supervisor,
+            pids = listOf(supervisorReading.snapshot.pid),
+            cpuPercent = supervisorCpuPercent ?: previousSupervisorUsage?.takeIf { sameSupervisorProcess }?.cpuPercent,
+            memoryBytes = supervisorReading.memoryBytes
+                ?: previousSupervisorUsage?.takeIf { it.pids == listOf(supervisorReading.snapshot.pid) }?.memoryBytes,
+        )
+        supervisorPidUnchanged && previousSupervisorUsage != null -> previousSupervisorUsage
+        else -> ProcessUsage(ProcessKind.Supervisor)
+    }
+
+    private fun computeAppUsage(app: AppProcessStatsReading?): ProcessUsage {
+        if (app == null) {
+            previousAppSnapshot = null
+            previousAppKeys = emptyList()
+            previousAppTicksFromProcStat = null
+            return ProcessUsage(ProcessKind.App)
+        }
+        val sameAppSet = previousAppKeys == app.processKeys &&
+            previousAppTicksFromProcStat == app.ticksFromProcStat
+        val cpuPercent = calculateProcessCpuPercent(
+            previous = previousAppSnapshot.takeIf { sameAppSet },
+            current = app.snapshot,
+            uptimeMillis = app.uptimeMillis,
+        )
+        previousAppSnapshot = app.snapshot
+        previousAppKeys = app.processKeys
+        previousAppTicksFromProcStat = app.ticksFromProcStat
+        return ProcessUsage(
+            kind = ProcessKind.App,
+            pids = app.pids,
+            cpuPercent = cpuPercent,
+            memoryBytes = app.memoryBytes,
+        )
     }
 
     private suspend fun collectMemoryStats(intervalMillis: Long) {

@@ -11,6 +11,19 @@ import features.monitoring.network.LocalNetworkSnapshot
 import features.monitoring.network.PublicNetworkProbeState
 import features.monitoring.traffic.TrafficBytes
 
+internal enum class ProcessKind {
+    Core,
+    Supervisor,
+    App,
+}
+
+internal data class ProcessUsage(
+    val kind: ProcessKind,
+    val pids: List<Int> = emptyList(),
+    val cpuPercent: Double? = null,
+    val memoryBytes: Long? = null,
+)
+
 internal data class MonitoringResourceSummary(
     val cpuPercent: Double? = null,
     val memoryBytes: Long? = null,
@@ -22,6 +35,7 @@ internal data class MonitoringResourceSummary(
     val sampleIntervalMillis: Long? = null,
     val fifteenMinuteSamples: List<ProcessStatsSample> = emptyList(),
     val oneHourSamples: List<ProcessStatsSample> = emptyList(),
+    val processes: List<ProcessUsage> = emptyList(),
 )
 
 internal enum class ConnectionMonitorStatus {
