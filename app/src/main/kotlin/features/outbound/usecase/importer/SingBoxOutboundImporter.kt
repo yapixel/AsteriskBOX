@@ -4,6 +4,9 @@
 package features.outbound.usecase.importer
 
 import app.isManagedSingBoxTag
+import engine.singbox.config.hasUnsupportedTlsMode
+import engine.singbox.config.importedDialOptions
+import engine.singbox.config.withSanitizedTransportOptions
 import engine.singbox.config.SingBoxDeprecatedConfigValidator
 import engine.singbox.config.SingBoxJson
 import features.importing.ImportIssue
@@ -106,8 +109,17 @@ internal object SingBoxOutboundImporter {
                 )
                 return@mapIndexedNotNull null
             }
+            if (outbound.hasUnsupportedTlsMode()) {
+                issues += importParseError(
+                    reason = ImportIssueReason.UNSUPPORTED_OPTION,
+                    sourceIndex = index,
+                    detectedType = type,
+                    message = "TLS mode is not supported",
+                )
+                return@mapIndexedNotNull null
+            }
             runCatching {
-                parsePreparedOutbound(outbound, index, formatter)
+                parsePreparedOutbound(outbound.importedDialOptions(), index, formatter)
             }.getOrElse {
                 issues += importParseError(
                     reason = ImportIssueReason.INVALID_ENTRY,
@@ -144,6 +156,7 @@ internal object SingBoxOutboundImporter {
         // Resolve defaults before formatting drops explicit false.
         val prepared = outbound.withPreferredVlessImportFlow()
             .withHysteria2ChromeParrotDefault()
+            .withSanitizedTransportOptions()
         val normalized = formatter.format(prepared)
         SingBoxDeprecatedConfigValidator.validate(normalized.asOutboundConfig())
         val type = normalized.stringOrNull("type")

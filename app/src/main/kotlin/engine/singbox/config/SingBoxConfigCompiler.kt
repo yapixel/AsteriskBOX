@@ -3,7 +3,6 @@
 
 package engine.singbox.config
 
-import app.sanitizedRouteNetworkTypes
 import android.content.Context
 import android.os.Process
 import app.AppState
@@ -16,7 +15,6 @@ import app.ManagedLocalInboundTag
 import app.ManagedRootInboundTag
 import app.ManagedTunInboundTag
 import app.OutboundState
-import app.SingBoxRouteNetworkStrategies
 import app.SingBoxRouteRuleActionReject
 import app.SingBoxRouteRuleLogicalModeOr
 import app.SingBoxRouteRuleState
@@ -37,7 +35,6 @@ import app.withUnavailableManagedRuleSetsDisabled
 import engine.network.toPortOrNull
 import engine.proxy.LocalProxyLoopbackAddress
 import engine.proxy.toLocalProxyOptions
-import engine.singbox.isNonNegativeSingBoxDuration
 import engine.singbox.effectiveEbpfDnsMode
 import engine.singbox.normalizedEbpfLocalDataPlane
 import engine.singbox.EbpfLocalDataPlanes
@@ -537,6 +534,7 @@ internal fun compileOutbounds(root: JsonObject, appState: AppState): JsonArray {
             runCatching { parseSingBoxJson(outbound.json) }
                 .getOrNull()
                 ?.takeIf { parsed -> outbound.shouldRetainRawGroupedOutbound(parsed) }
+                ?.sanitizedStoredNode(outbound.type)
                 ?.let { parsed ->
                     outbound.groupId to JsonObject(
                         buildMap {
@@ -837,6 +835,7 @@ internal fun compileEndpoints(root: JsonObject, appState: AppState): JsonArray {
         .mapNotNull { endpoint ->
             runCatching { parseSingBoxJson(endpoint.json) }
                 .getOrNull()
+                ?.sanitizedStoredNode(endpoint.type)
                 ?.let { parsed ->
                     JsonObject(
                         buildMap {
@@ -862,7 +861,9 @@ internal fun compileEndpoints(root: JsonObject, appState: AppState): JsonArray {
         }
         .toMutableList()
     retained += managed
-    return JsonArray(retained)
+    return JsonArray(retained.map {
+        if (it["detour"] == JsonPrimitive(APP_DIRECT_OUTBOUND)) JsonObject(it - "detour") else it
+    })
 }
 
 private fun compileServices(
@@ -901,15 +902,6 @@ internal fun compileRoute(
     availableRuleSetTags: Set<String> = emptySet(),
 ): JsonObject {
     val finalOutbound = resolveRouteFinal(appState, availableOutboundTags)
-    val networkStrategy = appState.routeDefaultNetworkStrategy
-        .trim()
-        .lowercase()
-        .takeIf(SingBoxRouteNetworkStrategies::contains)
-        .orEmpty()
-    val networkTypes = appState.routeDefaultNetworkTypes.sanitizedRouteNetworkTypes()
-    val fallbackNetworkTypes =
-        appState.routeDefaultFallbackNetworkTypes.sanitizedRouteNetworkTypes()
-    val fallbackDelay = appState.routeDefaultFallbackDelay.trim()
     val existingRules = (sourceRoute?.get("rules") as? JsonArray)
         .orEmptyObjects()
     val managedRules = appState.routeRules
@@ -956,26 +948,6 @@ internal fun compileRoute(
                 if (appState.routeOverrideAndroidVpn) {
                     put("override_android_vpn", JsonPrimitive(true))
                 }
-                if (networkStrategy.isNotEmpty()) {
-                    put("default_network_strategy", JsonPrimitive(networkStrategy))
-                }
-                if (networkTypes.isNotEmpty()) {
-                    put("default_network_type", JsonArray(networkTypes.map(::JsonPrimitive)))
-                }
-                if (networkStrategy == "fallback") {
-                    if (fallbackNetworkTypes.isNotEmpty()) {
-                        put(
-                            "default_fallback_network_type",
-                            JsonArray(fallbackNetworkTypes.map(::JsonPrimitive)),
-                        )
-                    }
-                    if (
-                        fallbackDelay.isNotEmpty() &&
-                        isNonNegativeSingBoxDuration(fallbackDelay)
-                    ) {
-                        put("default_fallback_delay", JsonPrimitive(fallbackDelay))
-                    }
-                }
             }
             if (appState.routeFindProcess) {
                 put("find_process", JsonPrimitive(true))
@@ -1008,6 +980,27 @@ internal fun SingBoxRouteRuleState.hasLegacyRouteModeMatcher(): Boolean =
     } else {
         clashMode.isNotBlank()
     }
+
+internal fun SingBoxRouteRuleState.sanitizedNetworkMatchers(): SingBoxRouteRuleState {
+    val children = logicalRules.map(SingBoxRouteRuleState::sanitizedNetworkMatchers)
+    val lostMatcher = type != SingBoxRouteRuleTypeLogical && (
+        networkIsExpensive ||
+            networkInterfaceAddress.any(String::isNotBlank) ||
+            (networkType.isNotEmpty() && networkType.none { it.trim() == "wifi" })
+        ) || (invert && hasDroppedNetworkType())
+    val lostEnabledChild = type == SingBoxRouteRuleTypeLogical &&
+        logicalRules.zip(children).any { (previous, updated) -> previous.enabled && !updated.enabled }
+    return copy(
+        enabled = enabled && !lostMatcher && !lostEnabledChild,
+        logicalRules = children,
+        networkType = networkType.map(String::trim).filter { it == "wifi" }.distinct(),
+        networkInterfaceAddress = emptyList(),
+        networkIsExpensive = false,
+    )
+}
+
+private fun SingBoxRouteRuleState.hasDroppedNetworkType(): Boolean =
+    networkType.any { it.trim() != "wifi" } || logicalRules.any(SingBoxRouteRuleState::hasDroppedNetworkType)
 
 internal fun compileManagedRouteRule(rule: SingBoxRouteRuleState): JsonObject {
     require(!rule.hasLegacyRouteModeMatcher()) { "Rule mode is managed by the application" }
@@ -1063,20 +1056,9 @@ private fun compileManagedRouteMatch(rule: SingBoxRouteRuleState): JsonObject =
         putStringArray("auth_user", rule.authUser)
         putStringArray("client", rule.client)
         putStringArray("package_name_regex", rule.packageNameRegex)
-        if (rule.networkInterfaceAddress.isNotEmpty()) {
-            require(rule.networkInterfaceAddress.all {
-                engine.singbox.singBoxRuleMatcherValueError("network_interface_address", it, "invalid") == null
-            }) { "Invalid network_interface_address" }
-            putJsonObject("network_interface_address") {
-                parseRuleAddressMap(rule.networkInterfaceAddress).forEach { (name, addresses) ->
-                    putJsonArray(name) { addresses.forEach(::add) }
-                }
-            }
-        }
         putStringArray("source_mac_address", rule.sourceMacAddress)
         putStringArray("source_hostname", rule.sourceHostname)
         putStringArray("preferred_by", rule.preferredBy)
-        if (rule.networkIsExpensive) put("network_is_expensive", true)
 
         if (rule.ipVersion == 4 || rule.ipVersion == 6) {
             put("ip_version", rule.ipVersion)
