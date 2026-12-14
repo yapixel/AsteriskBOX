@@ -31,6 +31,8 @@ import system.currentSystemUiSnapshot
 import ui.AppTheme
 import ui.feedback.AndroidToastTipNotifier
 import ui.keyColorFor
+import ui.theme.LocalAsteriskSurfaceStyle
+import ui.theme.rememberAsteriskSurfaceStyle
 
 @Composable
 fun App(
@@ -192,6 +194,7 @@ fun App(
             systemDark = systemUiSnapshot.isDark,
         ) {
             CompositionLocalProvider(
+                LocalAsteriskSurfaceStyle provides rememberAsteriskSurfaceStyle(chromeState.glassEffect),
                 LocalAppStateStore provides stateStore,
                 LocalAppChromeState provides chromeState,
                 LocalUpdateAppState provides updateAppState,

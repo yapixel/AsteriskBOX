@@ -97,6 +97,7 @@ import ui.components.AsteriskFilterChip
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
 import ui.theme.AsteriskShapeTokens
+import ui.theme.LocalAsteriskSurfaceStyle
 import utils.toReadableBytes
 import java.util.Locale
 
@@ -186,15 +187,15 @@ internal fun HomeRequestsPane(
     }
 
     val shape = AsteriskShapeTokens.PageCard
-    val glass = homeGlassCardColors()
+    val style = LocalAsteriskSurfaceStyle.current
     val badgeColor = if (darkTheme) Color(0xFF6BA2F2) else Color(0xFF2F7CF6)
     val titleColor = if (!darkTheme) lerp(badgeColor, Color.Black, 0.32f) else badgeColor
 
     Surface(
-        modifier = modifier
-            .border(width = 1.dp, brush = glass.border, shape = shape),
+        modifier = modifier,
         shape = shape,
-        color = glass.container,
+        color = style.card,
+        border = style.cardBorder,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header: title, active count, sort toggle, pause/resume, open full monitor.

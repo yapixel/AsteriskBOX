@@ -206,7 +206,7 @@ internal fun ResourceTextEditorPage(
                 onClick = ::formatCurrentJson,
             )
         },
-    ) { searchButton, editorModifier, backdrop ->
+    ) { searchButton, editorModifier ->
         EditorPageScaffold(
             outerPadding = padding,
             isWideScreen = isWideScreen,
@@ -230,7 +230,6 @@ internal fun ResourceTextEditorPage(
                 }
             },
             onSave = ::save,
-            backdrop = backdrop,
             actions = { if (isHosts) searchButton() },
         ) { contentPadding ->
             AnimatedContent(

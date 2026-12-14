@@ -42,6 +42,7 @@ internal fun AppState.preferenceValues(): Map<String, AppPreferenceValue> = buil
     boolean(KeyHideRecentTasks, hideRecentTasks)
     boolean(KeyAllowScreenshots, allowScreenshots)
     boolean(KeyHideLauncherIcon, hideLauncherIcon)
+    boolean(KeyGlassEffect, glassEffect)
     boolean(KeyAutoHideNavigationBar, autoHideNavigationBar)
     int(KeyNavigationBarStyle, navigationBarStyle)
     int(KeyMainSwitchLocation, mainSwitchLocation)

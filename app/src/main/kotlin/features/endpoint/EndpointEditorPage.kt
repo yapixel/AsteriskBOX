@@ -236,7 +236,7 @@ internal fun EndpointEditorPage(
                 onClick = ::formatCurrentJson,
             )
         },
-    ) { _, editorModifier, backdrop ->
+    ) { _, editorModifier ->
         EditorPageScaffold(
             outerPadding = padding,
             isWideScreen = isWideScreen,
@@ -268,7 +268,6 @@ internal fun EndpointEditorPage(
                 }
             },
             onSave = ::save,
-            backdrop = backdrop,
             editorPane = EditorPagePane(
                 title = stringResource(R.string.endpoint_management),
                 entries = appState.endpoints.map { endpoint ->

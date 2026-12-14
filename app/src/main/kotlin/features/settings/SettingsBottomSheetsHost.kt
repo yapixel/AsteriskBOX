@@ -185,6 +185,7 @@ internal fun SettingsBottomSheetsHost(
         chartStyleOptions = chartStyleOptions,
         networkActivityStyle = appState.networkActivityStyle,
         navigationBarStyle = appState.navigationBarStyle,
+        glassEffect = appState.glassEffect,
         autoHideNavigationBar = appState.autoHideNavigationBar,
         onColorModeChange = { index ->
             updateAppState { state -> state.copy(colorMode = index) }
@@ -197,6 +198,9 @@ internal fun SettingsBottomSheetsHost(
         },
         onNavigationBarStyleChange = { style ->
             updateAppState { state -> state.copy(navigationBarStyle = style) }
+        },
+        onGlassEffectChange = { enabled ->
+            updateAppState { state -> state.copy(glassEffect = enabled) }
         },
         onAutoHideNavigationBarChange = { enabled ->
             updateAppState { state -> state.copy(autoHideNavigationBar = enabled) }

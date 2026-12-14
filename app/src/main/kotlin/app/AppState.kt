@@ -33,6 +33,7 @@ data class AppState(
     val hideRecentTasks: Boolean = false,
     val allowScreenshots: Boolean = true,
     val hideLauncherIcon: Boolean = false,
+    val glassEffect: Boolean = true,
     val autoHideNavigationBar: Boolean = false,
     val navigationBarStyle: Int = NavigationBarStyleClassic,
     val mainSwitchLocation: Int = MainSwitchLocationNavigationBar,

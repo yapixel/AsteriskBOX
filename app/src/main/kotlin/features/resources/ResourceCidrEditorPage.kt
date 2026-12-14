@@ -121,9 +121,8 @@ internal fun ResourceCidrEditorPage(padding: PaddingValues, kind: ResourceFileKi
         state = codeSearch,
         modifier = Modifier.fillMaxSize(),
         enabled = original != null && !saving,
-    ) { searchButton, editorModifier, backdrop ->
+    ) { searchButton, editorModifier ->
         AsteriskScaffold(
-            backdrop = backdrop,
             topBar = {
                 AsteriskTopAppBar(
                     title = { Text(kind.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },

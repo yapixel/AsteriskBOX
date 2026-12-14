@@ -129,6 +129,7 @@ import midori.radar.ui.rememberMidoriRadarState
 import ui.icons.AsteriskIcons as Icons
 import ui.isInDarkTheme
 import ui.theme.AsteriskMotion
+import ui.theme.LocalAsteriskSurfaceStyle
 import ui.theme.LocalReduceMotion
 import ui.theme.AsteriskShapeTokens
 import utils.toReadableBytes
@@ -861,31 +862,6 @@ private fun heroClockStyle(color: Color) = TextStyle(
 )
 private const val HomeSparklineWindow = 40
 
-internal data class HomeGlassCardColors(
-    val container: Color,
-    val border: Brush,
-)
-
-@Composable
-internal fun homeGlassCardColors(): HomeGlassCardColors {
-    val colorScheme = MaterialTheme.colorScheme
-    val darkTheme = isInDarkTheme()
-    return HomeGlassCardColors(
-        container = if (!darkTheme) {
-            colorScheme.surfaceContainerLowest.copy(alpha = 0.72f)
-        } else {
-            colorScheme.surfaceContainerHigh.copy(alpha = 0.60f)
-        },
-        border = Brush.verticalGradient(
-            if (!darkTheme) {
-                listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.35f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
-            },
-        ),
-    )
-}
-
 @Composable
 private fun Modifier.homeCardPress(source: MutableInteractionSource): Modifier {
     if (LocalReduceMotion.current) return this
@@ -921,7 +897,7 @@ internal fun HomeStatCard(
     val footerHeight = with(LocalDensity.current) {
         MaterialTheme.typography.labelSmall.lineHeight.toDp() * homeStatFooterLines()
     } + 18.dp
-    val glass = homeGlassCardColors()
+    val style = LocalAsteriskSurfaceStyle.current
 
     val interaction = remember { MutableInteractionSource() }
     Surface(
@@ -930,10 +906,10 @@ internal fun HomeStatCard(
         interactionSource = interaction,
         modifier = modifier
             .homeCardPress(interaction)
-            .border(width = 1.dp, brush = glass.border, shape = shape)
             .semantics { role = Role.Button },
         shape = shape,
-        color = glass.container,
+        color = style.card,
+        border = style.cardBorder,
     ) {
         // Fill the whole card so the sparkline or footer always sits on the bottom edge of equal-height cards.
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1277,7 +1253,7 @@ internal fun HomeActiveOutboundCard(
     val colorScheme = MaterialTheme.colorScheme
     val darkTheme = isInDarkTheme()
     val shape = AsteriskShapeTokens.PageCard
-    val glass = homeGlassCardColors()
+    val style = LocalAsteriskSurfaceStyle.current
     val badgeColor by animateColorAsState(
         targetValue = when {
             !running -> colorScheme.onSurfaceVariant.copy(alpha = if (darkTheme) 0.16f else 0.12f)
@@ -1349,10 +1325,10 @@ internal fun HomeActiveOutboundCard(
         interactionSource = interaction,
         modifier = modifier
             .homeCardPress(interaction)
-            .border(width = 1.dp, brush = glass.border, shape = shape)
             .semantics { role = Role.Button },
         shape = shape,
-        color = glass.container,
+        color = style.card,
+        border = style.cardBorder,
     ) {
         Row(
             modifier = Modifier
@@ -1458,13 +1434,13 @@ internal fun HomeInfoStrip(
     val colorScheme = MaterialTheme.colorScheme
     val darkTheme = isInDarkTheme()
     val shape = AsteriskShapeTokens.PageCard
-    val glass = homeGlassCardColors()
+    val style = LocalAsteriskSurfaceStyle.current
 
     Surface(
-        modifier = modifier
-            .border(width = 1.dp, brush = glass.border, shape = shape),
+        modifier = modifier,
         shape = shape,
-        color = glass.container,
+        color = style.card,
+        border = style.cardBorder,
     ) {
         Row(
             modifier = Modifier

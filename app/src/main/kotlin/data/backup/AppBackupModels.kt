@@ -56,6 +56,7 @@ internal data class AppBackupSettings(
     val hideRecentTasks: Boolean = BackupDefaults.hideRecentTasks,
     val allowScreenshots: Boolean = BackupDefaults.allowScreenshots,
     val hideLauncherIcon: Boolean = BackupDefaults.hideLauncherIcon,
+    val glassEffect: Boolean = BackupDefaults.glassEffect,
     val autoHideNavigationBar: Boolean = BackupDefaults.autoHideNavigationBar,
     val navigationBarStyle: Int = BackupDefaults.navigationBarStyle,
     val mainSwitchLocation: Int = BackupDefaults.mainSwitchLocation,

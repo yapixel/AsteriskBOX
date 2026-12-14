@@ -108,6 +108,7 @@ import ui.components.AsteriskTopBarControls
 import ui.layout.rememberPageGutter
 import ui.theme.AsteriskMotion
 import ui.theme.AsteriskShapeTokens
+import ui.theme.asteriskSurfaceStyle
 import utils.toReadableBytes
 import ui.icons.AsteriskIcons as Icons
 
@@ -990,9 +991,13 @@ private fun connectionPolicyChain(
 
 @Composable
 internal fun StatusCard(message: String, loading: Boolean = false, empty: Boolean = false) {
+    val style = asteriskSurfaceStyle()
     Card(
         modifier = ContentWidthModifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = style.cardBorder,
+        colors = CardDefaults.cardColors(
+            containerColor = style.cardColor(false, MaterialTheme.colorScheme.surfaceContainerLow),
+        ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(24.dp),

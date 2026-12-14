@@ -151,6 +151,7 @@ import ui.layout.pageWindowPadding
 import ui.layout.rememberAdaptiveWindow
 import ui.navigation.AsteriskNavDisplay
 import ui.theme.AsteriskMotion
+import ui.theme.LocalAsteriskSurfaceStyle
 
 private data class MainNavigationItem(
     val destination: MainDestination,
@@ -481,7 +482,7 @@ private fun Home(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .then(LocalAsteriskSurfaceStyle.current.pageBackground),
     ) {
         if (sharedRailBackdropAlpha > 0.001f) {
             HomeHeroBackground(
@@ -496,7 +497,6 @@ private fun Home(
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(nestedScrollConnection),
-            containerColor = if (useSharedHomeRailBackdrop) Color.Transparent else MaterialTheme.colorScheme.background,
             contentWindowInsets = if (showNavigationRail) {
                 WindowInsets.systemBars.union(
                     WindowInsets.displayCutout.exclude(

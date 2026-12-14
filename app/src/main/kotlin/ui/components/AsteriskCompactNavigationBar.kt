@@ -6,6 +6,7 @@ package ui.components
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +106,7 @@ internal fun AsteriskCompactNavigationBar(
                                                 boundsTransform = currentBoundsTransform,
                                             )
                                             .clip(CircleShape)
-                                            .chromeBackground(MaterialTheme.colorScheme.secondaryContainer),
+                                            .background(MaterialTheme.colorScheme.secondaryContainer),
                                     )
                                 }
                             }
