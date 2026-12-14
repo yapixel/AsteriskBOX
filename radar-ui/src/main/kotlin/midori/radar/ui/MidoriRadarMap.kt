@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -60,6 +61,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -255,6 +259,27 @@ class MidoriRadarMapCameraController {
     var selected by mutableStateOf<RadarDestination?>(null)
     var destinationAt: (Offset) -> RadarDestination? = { null }
 
+    companion object {
+        val Saver = listSaver<MidoriRadarMapCameraController, Any?>(
+            save = {
+                listOf(it.exploring, it.dragLat, it.dragLon, it.exploreZoom, it.selected?.country, it.selected?.city)
+            },
+            restore = { values ->
+                MidoriRadarMapCameraController().apply {
+                    if (values[0] as Boolean) {
+                        exploring = true
+                        isDragging = true
+                        useDragCenter = true
+                        dragLat = values[1] as Float
+                        dragLon = values[2] as Float
+                        exploreZoom = values[3] as Float
+                    }
+                    selected = (values[4] as String?)?.let { RadarDestination(it, values[5] as String?) }
+                }
+            },
+        )
+    }
+
     fun toggleExplore() {
         if (exploring) {
             exploring = false
@@ -320,7 +345,7 @@ class MidoriRadarMapCameraController {
 
 @Composable
 fun rememberMidoriRadarMapCameraController(): MidoriRadarMapCameraController =
-    remember { MidoriRadarMapCameraController() }
+    rememberSaveable(saver = MidoriRadarMapCameraController.Saver) { MidoriRadarMapCameraController() }
 
 private fun wrapLongitude(lon: Float): Float = ((lon + 180f) % 360f + 360f) % 360f - 180f
 
@@ -345,6 +370,7 @@ fun MidoriRadarMap(
     hintBounds: () -> Rect = { Rect.Zero },
     hudWidth: () -> Float = { 0f },
     hudBottomY: () -> Float = { Float.NaN },
+    requestsPaneEdge: Float = Float.NaN,
     systemVpnMode: RadarSystemVpnMode = RadarSystemVpnMode.None,
     proxyFlows: List<RadarCountryFlow> = emptyList(),
     cameraController: MidoriRadarMapCameraController? = null,
@@ -541,6 +567,15 @@ fun MidoriRadarMap(
         } while (cache.hasMovingArcs || trackedFlows.any { !it.present || it.visibility < 1f })
     }
 
+    val fadeWidth = with(LocalDensity.current) { 64.dp.toPx() }
+    val direction = LocalLayoutDirection.current
+    val paneFade = remember(requestsPaneEdge, fadeWidth, direction) {
+        if (requestsPaneEdge.isNaN()) null else Brush.horizontalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startX = requestsPaneEdge + if (direction == LayoutDirection.Ltr) -fadeWidth else fadeWidth,
+            endX = requestsPaneEdge,
+        )
+    }
     Spacer(
         modifier = modifier.drawBehind {
             val center = centerOffset()
@@ -566,6 +601,7 @@ fun MidoriRadarMap(
                 outerRadius = radius,
                 mapRadius = mapRadius,
                 hudBottomY = hudBottomY(),
+                paneFade = paneFade,
                 hintBounds = hintBounds(),
                 hudWidth = hudWidth(),
                 mapAlpha = mapAlpha,
@@ -839,6 +875,7 @@ class MidoriRadarMapCache {
         outerRadius: Float,
         mapRadius: Float,
         hudBottomY: Float,
+        paneFade: Brush?,
         hintBounds: Rect,
         hudWidth: Float,
         mapAlpha: Float,
@@ -1062,6 +1099,9 @@ class MidoriRadarMapCache {
                     size = Size(size.width, fadeBottomY),
                     blendMode = BlendMode.DstIn,
                 )
+                if (paneFade != null) {
+                    drawRect(paneFade, size = layerBounds.size, blendMode = BlendMode.DstIn)
+                }
                 canvas.restore()
             }
 

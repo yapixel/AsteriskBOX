@@ -75,8 +75,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -440,6 +443,7 @@ fun HurgeDashboardPage(
     )
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var radarCenterInRoot by remember { mutableStateOf(Offset.Unspecified) }
+    var requestsPaneEdge by remember { mutableFloatStateOf(Float.NaN) }
     var radarOuterRadiusPx by remember { mutableFloatStateOf(0f) }
     var radarHudBottomInRoot by remember { mutableFloatStateOf(Float.NaN) }
     var capsuleWidth by remember { mutableFloatStateOf(0f) }
@@ -542,9 +546,12 @@ fun HurgeDashboardPage(
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
-    LaunchedEffect(mapReady, appState.proxyRunning) {
+    LaunchedEffect(mapReady, appState.proxyRunning, world, monitoringOverviewState.exitCountryCode) {
+        if (appState.proxyRunning && world == null) return@LaunchedEffect
         if (!mapReady || !appState.proxyRunning) radarCamera.selected = null
-        if (!mapReady && radarCamera.exploring) radarCamera.toggleExplore()
+        if (!mapReady) {
+            if (radarCamera.exploring) radarCamera.toggleExplore() else radarCamera.endDrag()
+        }
     }
     val destinations = remember(visibleProxyFlows, world) {
         visibleProxyFlows.filter { world?.containsCountry(it.countryCode) == true }
@@ -607,8 +614,17 @@ fun HurgeDashboardPage(
                 }
             }
         }
+    val recenterLabel = stringResource(R.string.home_radar_recenter)
     val radarGestureModifier = if (!mapReady) Modifier else Modifier
-        .semantics { contentDescription = summary }
+        .semantics {
+            contentDescription = summary
+            if (radarCamera.exploring) {
+                customActions = listOf(CustomAccessibilityAction(recenterLabel) {
+                    toggleExplore()
+                    true
+                })
+            }
+        }
         .onGloballyPositioned { radarBounds = it.boundsInRoot() }
         .then(
             if (radarCamera.exploring) Modifier.pointerInput(radarCamera) {
@@ -663,6 +679,7 @@ fun HurgeDashboardPage(
             hintBounds = { hintBounds },
             hudWidth = { maxOf(capsuleWidth, clockWidth) },
             hudBottomY = { radarHudBottomInRoot - rootOriginInRoot.y },
+            requestsPaneEdge = requestsPaneEdge,
             running = appState.proxyRunning,
             systemVpnMode = radarVpnMode,
             exitCountryCode = monitoringOverviewState.exitCountryCode,
@@ -812,6 +829,9 @@ fun HurgeDashboardPage(
                 }
 
                 if (isWide) {
+                    DisposableEffect(Unit) {
+                        onDispose { requestsPaneEdge = Float.NaN }
+                    }
                     val wideVerticalPadding = PaddingValues(
                         top = listPadding.calculateTopPadding(),
                         bottom = listPadding.calculateBottomPadding(),
@@ -848,14 +868,18 @@ fun HurgeDashboardPage(
                                     modifier = Modifier
                                         .weight(if (paneWidth >= 960.dp) 1.15f else 1f)
                                         .fillMaxHeight()
-                                        .padding(wideVerticalPadding),
+                                        .padding(wideVerticalPadding)
+                                        .onGloballyPositioned { pane ->
+                                            val left = pane.positionInRoot().x - rootOriginInRoot.x
+                                            requestsPaneEdge = if (layoutDirection == LayoutDirection.Ltr) left else left + pane.size.width
+                                        },
                                 )
                             }
                         }
                     }
                 } else {
                     AsteriskModalBottomSheet(
-                        show = radarCamera.selected != null,
+                        show = radarCamera.selected != null && navigator.current() is AppRoute.Main,
                         allowPartialExpansion = true,
                         foldedDismissGestures = true,
                         modifier = Modifier.fillMaxHeight(0.9f),
