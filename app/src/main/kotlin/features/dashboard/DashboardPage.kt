@@ -119,6 +119,7 @@ import features.home.buildHomeNetworkActivityState
 import features.home.formatHomeCompactBytes
 import features.home.HomeSystemVpnMode
 import features.home.LocalHomeSystemVpnState
+import features.monitoring.ConnectionSort
 import features.monitoring.MonitoringIntent
 import features.monitoring.ObserveMonitoring
 import features.monitoring.HurgeTrafficSample
@@ -863,7 +864,14 @@ fun HurgeDashboardPage(
                                     appState = appState,
                                     destination = radarCamera.selected,
                                     onClearDestination = { radarCamera.selected = null },
-                                    onOpenFullMonitor = { navigator.push(AppRoute.ConnectionsMonitor) },
+                                    onOpenFullMonitor = {
+                                        navigator.push(
+                                            AppRoute.ConnectionsMonitor(
+                                                country = radarCamera.selected?.country,
+                                                city = radarCamera.selected?.city,
+                                            ),
+                                        )
+                                    },
                                     endpointBypassActive = systemVpnState.isEndpointBypass,
                                     modifier = Modifier
                                         .weight(if (paneWidth >= 960.dp) 1.15f else 1f)
@@ -892,8 +900,14 @@ fun HurgeDashboardPage(
                             destination = destination,
                             onClearDestination = { radarCamera.selected = null },
                             onOpenFullMonitor = {
+                                val selected = radarCamera.selected
                                 radarCamera.selected = null
-                                navigator.push(AppRoute.ConnectionsMonitor)
+                                navigator.push(
+                                    AppRoute.ConnectionsMonitor(
+                                        country = selected?.country,
+                                        city = selected?.city,
+                                    ),
+                                )
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -968,7 +982,7 @@ private fun DashboardCards(
                 icon = Icons.Rounded.Lan,
                 badgeColor = connectionsBadgeColor,
                 value = if (appStateRunning) activeConnectionCount?.toString() else null,
-                onClick = { navigator.push(AppRoute.ConnectionsMonitor) },
+                onClick = { navigator.push(AppRoute.ConnectionsMonitor()) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -1036,7 +1050,7 @@ private fun DashboardCards(
                 badgeColor = downloadBadgeColor,
                 compactValue = formatHomeCompactBytes(networkActivityState.downloadBytesPerSecond),
                 unitSuffix = "/s",
-                onClick = { navigator.push(AppRoute.TrafficMonitor) },
+                onClick = { navigator.push(AppRoute.ConnectionsMonitor(ConnectionSort.Download)) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -1059,7 +1073,7 @@ private fun DashboardCards(
                 badgeColor = uploadBadgeColor,
                 compactValue = formatHomeCompactBytes(networkActivityState.uploadBytesPerSecond),
                 unitSuffix = "/s",
-                onClick = { navigator.push(AppRoute.TrafficMonitor) },
+                onClick = { navigator.push(AppRoute.ConnectionsMonitor(ConnectionSort.Upload)) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()

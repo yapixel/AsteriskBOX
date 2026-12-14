@@ -9,11 +9,31 @@ internal enum class DnsRecordFilter {
     A,
     AAAA,
     HttpsOrSvcb,
+    Answered,
+    Failed,
+    Timeout,
+    Cached,
+    Upstream,
+    FakeIp,
+    Local,
 }
 
 internal val DnsRouteFilters: List<DnsRecordFilter> = listOf(
     DnsRecordFilter.Direct,
     DnsRecordFilter.Proxy,
+)
+
+internal val DnsStatusFilters: List<DnsRecordFilter> = listOf(
+    DnsRecordFilter.Answered,
+    DnsRecordFilter.Failed,
+    DnsRecordFilter.Timeout,
+)
+
+internal val DnsSourceFilters: List<DnsRecordFilter> = listOf(
+    DnsRecordFilter.Cached,
+    DnsRecordFilter.Upstream,
+    DnsRecordFilter.FakeIp,
+    DnsRecordFilter.Local,
 )
 
 internal val DnsQueryTypeFilters: List<DnsRecordFilter> = listOf(
@@ -22,10 +42,16 @@ internal val DnsQueryTypeFilters: List<DnsRecordFilter> = listOf(
     DnsRecordFilter.HttpsOrSvcb,
 )
 
-private fun DnsRecord.matchesDnsFilter(filter: DnsRecordFilter?): Boolean = when (filter) {
-    null -> true
+private fun DnsRecord.matchesDnsFilter(filter: DnsRecordFilter): Boolean = when (filter) {
     DnsRecordFilter.Direct -> route == DnsRoute.Direct
     DnsRecordFilter.Proxy -> route == DnsRoute.Proxy
+    DnsRecordFilter.Answered -> !failed
+    DnsRecordFilter.Failed -> failed && event.status != "timeout"
+    DnsRecordFilter.Timeout -> event.status == "timeout"
+    DnsRecordFilter.Cached -> cached
+    DnsRecordFilter.Upstream -> source == "upstream"
+    DnsRecordFilter.FakeIp -> source == "fakeip"
+    DnsRecordFilter.Local -> source == "local" || source == "hosts"
     DnsRecordFilter.A -> event.qtype == 1 || (event.qtype == 0 && event.answers.any { it.type == 1 })
     DnsRecordFilter.AAAA -> event.qtype == 28 || (event.qtype == 0 && event.answers.any { it.type == 28 })
     DnsRecordFilter.HttpsOrSvcb -> event.qtype == 64 || event.qtype == 65
@@ -46,14 +72,17 @@ private fun DnsRecord.matchesDnsQuery(term: String): Boolean {
 
 internal fun filterDnsRecords(
     records: List<DnsRecord>,
-    filter: DnsRecordFilter?,
+    filters: List<DnsRecordFilter>,
+    slowestFirst: Boolean,
     query: String,
-    upstream: String?,
+    upstream: String? = null,
 ): List<DnsRecord> {
     val term = query.trim()
-    if (filter == null && term.isEmpty() && upstream == null) return records
-    return records.filter { record ->
+    val recent = records.asReversed()
+    val matching = if (filters.isEmpty() && term.isEmpty() && upstream == null) recent else recent.filter { record ->
         (upstream == null || record.upstream == upstream) &&
-            record.matchesDnsFilter(filter) && record.matchesDnsQuery(term)
+            filters.all { record.matchesDnsFilter(it) } &&
+            record.matchesDnsQuery(term)
     }
+    return if (slowestFirst) matching.sortedByDescending { it.elapsedMillis } else matching
 }

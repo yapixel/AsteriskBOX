@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -61,6 +62,7 @@ import app.LocalAppStateStore
 import app.R
 import app.collectAppState
 import app.managedReferenceRemarks
+import app.navigation.Route
 import app.visibleManagedReference
 import coil3.compose.AsyncImage
 import features.home.destinationGeo
@@ -85,15 +87,17 @@ import features.monitoring.ObserveMonitoring
 import features.monitoring.buildMonitoringConnectionsFocusState
 import features.monitoring.clearDisplayedConnections
 import features.monitoring.discardDisplayedConnection
+import features.monitoring.filterConnections
+import features.monitoring.network.countryCodeToEmoji
 import features.monitoring.dns.DnsRecord
 import features.monitoring.dns.DnsRecordFilter
 import features.monitoring.dns.filterDnsRecords
 import features.monitoring.reduceConnections
 import features.monitoring.resolveDisplayedConnections
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import system.ANDROID_APP_ICON_SIZE_DP
 import system.ProxyAppIconRequest
 import ui.components.AsteriskActionButton
 import ui.components.AsteriskCancelButton
@@ -107,20 +111,25 @@ import ui.theme.AsteriskShapeTokens
 import utils.toReadableBytes
 import ui.icons.AsteriskIcons as Icons
 
-private enum class ConnectionMonitorTab(val routeFilter: ConnectionRouteKind? = null) {
-    App,
+internal enum class ConnectionMonitorTab(val routeFilter: ConnectionRouteKind? = null) {
+    All,
     Proxy(ConnectionRouteKind.Proxy),
     Direct(ConnectionRouteKind.Direct),
+    App,
     Dns;
 
     val replacesConnections: Boolean
         get() = this == Dns
 }
 
+internal const val ConnectionIconSizeDp = 36
 private val ConnectionAppLookupDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 @Composable
-internal fun ConnectionsMonitorPage(padding: PaddingValues) {
+internal fun ConnectionsMonitorPage(
+    padding: PaddingValues,
+    route: Route.ConnectionsMonitor = Route.ConnectionsMonitor(),
+) {
     val horizontalPadding = rememberPageGutter()
     val services = LocalAppServices.current
     val appState by LocalAppStateStore.current.collectAppState()
@@ -128,17 +137,27 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
     val connections = monitoring.connections
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val iconSizePx = with(LocalDensity.current) { ANDROID_APP_ICON_SIZE_DP.dp.roundToPx() }
+    val locale = LocalConfiguration.current.locales[0]
+    val iconSizePx = with(LocalDensity.current) { ConnectionIconSizeDp.dp.roundToPx() }
     var query by rememberSaveable { mutableStateOf("") }
+    var countryScope by rememberSaveable(route.country) { mutableStateOf(route.country) }
+    var cityScope by rememberSaveable(route.city) { mutableStateOf(route.city) }
+    var domainScope by rememberSaveable(route.domain) { mutableStateOf(route.domain) }
     var dnsQuery by rememberSaveable { mutableStateOf("") }
-    var dnsFilter by rememberSaveable { mutableStateOf<DnsRecordFilter?>(null) }
+    var dnsFilters by rememberSaveable { mutableStateOf(arrayListOf<DnsRecordFilter>()) }
+    var dnsSlowestFirst by rememberSaveable { mutableStateOf(false) }
     var selectedDnsUpstream by rememberSaveable { mutableStateOf<String?>(null) }
-    val dnsListState = key(dnsFilter, dnsQuery, selectedDnsUpstream) { rememberLazyListState() }
+    val dnsListState = key(dnsFilters, dnsSlowestFirst, dnsQuery, selectedDnsUpstream) { rememberLazyListState() }
     val dnsAvailable by services.monitoring.dnsAvailable.collectAsState(initial = null)
     val tabs = remember(dnsAvailable) {
         ConnectionMonitorTab.entries.filter { it != ConnectionMonitorTab.Dns || dnsAvailable == true }
     }
-    var selectedTab by rememberSaveable { mutableStateOf(ConnectionMonitorTab.App) }
+    var selectedTab by rememberSaveable(route) {
+        mutableStateOf(
+            if (route.country != null || route.domain != null) ConnectionMonitorTab.All
+            else ConnectionMonitorTab.App,
+        )
+    }
     val tab = selectedTab.takeIf { it in tabs } ?: ConnectionMonitorTab.App
     LaunchedEffect(dnsAvailable) {
         if (dnsAvailable == false && selectedTab == ConnectionMonitorTab.Dns) {
@@ -146,7 +165,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
         }
     }
     val showDns = tab == ConnectionMonitorTab.Dns
-    var sort by rememberSaveable { mutableStateOf(ConnectionSort.Traffic) }
+    var sort by rememberSaveable(route.sort) { mutableStateOf(route.sort) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     var expandedAppKeys by remember { mutableStateOf(emptySet<String>()) }
@@ -207,15 +226,19 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
     } else MonitoringDnsSummary()
     val filteredDnsRecords = when {
         !showDns -> emptyList()
-        dnsFilter == null && dnsQuery.isBlank() && selectedDnsUpstream == null -> dnsState.records
+        dnsFilters.isEmpty() && !dnsSlowestFirst && dnsQuery.isBlank() && selectedDnsUpstream == null ->
+            remember(dnsState.records) { dnsState.records.asReversed() }
         else -> {
-            val filter = dnsFilter
-            val query = dnsQuery
+            val filters = dnsFilters
+            val slowest = dnsSlowestFirst
+            val queryText = dnsQuery
             val upstream = selectedDnsUpstream
             val records = dnsState.records
-            key(filter, query, upstream) {
+            key(filters, slowest, queryText, upstream) {
                 val filtered by produceState<List<DnsRecord>?>(null, records) {
-                    value = withContext(Dispatchers.Default) { filterDnsRecords(records, filter, query, upstream) }
+                    value = withContext(Dispatchers.Default) {
+                        filterDnsRecords(records, filters, slowest, queryText, upstream)
+                    }
                 }
                 filtered
             }
@@ -228,15 +251,47 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
         paused = paused,
     )
     val connectionRefreshMillis = displayedConnections.snapshot.updatedAtMillis
-    val visibleConnections = remember(listedConnections, query, tab, sort) {
+    val appResolver = remember(context) { ConnectionAppResolver(context) }
+    val hasScopeOrQuery = query.isNotBlank() || countryScope != null || domainScope != null
+    val scopedConnections = if (tab.replacesConnections) {
+        emptyList()
+    } else if (!hasScopeOrQuery) {
+        listedConnections
+    } else {
+        val filtered by produceState(
+            initialValue = listedConnections,
+            listedConnections,
+            query,
+            countryScope,
+            cityScope,
+            domainScope,
+            locale,
+            referenceLabels,
+            appResolver,
+        ) {
+            value = withContext(Dispatchers.Default) {
+                filterConnections(
+                    connections = listedConnections,
+                    query = query,
+                    country = countryScope,
+                    city = cityScope,
+                    domain = domainScope,
+                    locale = locale,
+                    labels = referenceLabels,
+                    resolver = appResolver,
+                )
+            }
+        }
+        filtered
+    }
+    val visibleConnections = remember(scopedConnections, tab, sort, showClosed, displayedHistory) {
         if (tab.replacesConnections) emptyList() else reduceConnections(
-            connections = listedConnections,
-            query = query,
+            connections = scopedConnections,
             route = tab.routeFilter,
             sort = sort,
+            closedAt = { id -> displayedHistory.closed[id]?.detectedAtMillis },
         )
     }
-    val appResolver = remember(context) { ConnectionAppResolver(context) }
     val appGroups = if (tab == ConnectionMonitorTab.App) {
         val groups by produceState(emptyList<ConnectionAppGroup>(), visibleConnections, appResolver) {
             value = withContext(ConnectionAppLookupDispatcher) {
@@ -273,7 +328,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
         last: Boolean,
         modifier: Modifier = Modifier,
     ) {
-        val app = if (tab.routeFilter != null) {
+        val app = if (tab != ConnectionMonitorTab.App) {
             key(connection.uid, connection.process, connection.processPath) {
                 val identity by produceState<ConnectionAppIdentity?>(null, appResolver) {
                     value = withContext(ConnectionAppLookupDispatcher) { appResolver.resolve(connection) }
@@ -334,11 +389,19 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                 paused = frozenDns != null,
                 onTogglePaused = { frozenDns = dnsState.takeIf { frozenDns == null } },
                 error = if (dnsState.unsupported) stringResource(R.string.monitor_dns_unsupported) else "",
-                hasActiveFilter = dnsFilter != null || dnsQuery.isNotBlank() || selectedDnsUpstream != null,
-                filter = dnsFilter,
-                onFilterChange = { dnsFilter = it },
+                hasActiveFilter = dnsFilters.isNotEmpty() || dnsQuery.isNotBlank() || selectedDnsUpstream != null,
+                filters = dnsFilters,
+                onFilterChange = { dnsFilters = ArrayList(it) },
+                slowestFirst = dnsSlowestFirst,
+                onSortChange = { dnsSlowestFirst = it },
                 selectedUpstream = selectedDnsUpstream,
                 onUpstreamSelect = { selectedDnsUpstream = it },
+                onDomainClick = { domain ->
+                    domainScope = domain
+                    countryScope = null
+                    cityScope = null
+                    selectedTab = ConnectionMonitorTab.All
+                },
                 iconSizePx = iconSizePx,
                 listState = dnsListState,
                 contentPadding = contentPadding,
@@ -389,8 +452,52 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                             onShowClosedChange = { closed ->
                                 showClosed = closed
                                 selectedId = null
+                                if (closed && sort == ConnectionSort.StartedAt) {
+                                    sort = ConnectionSort.ClosedAt
+                                } else if (!closed && sort == ConnectionSort.ClosedAt) {
+                                    sort = ConnectionSort.Traffic
+                                }
                             },
                         )
+                    }
+                    if (countryScope != null || domainScope != null) {
+                        item("scope") {
+                            Row(
+                                modifier = ContentWidthModifier.padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                countryScope?.let { code ->
+                                    val label = formatConnectionDetailLocation(code, cityScope, locale)
+                                    AsteriskFilterChip(
+                                        selected = true,
+                                        onClick = {
+                                            countryScope = null
+                                            cityScope = null
+                                        },
+                                        label = label,
+                                        trailingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Clear,
+                                                contentDescription = stringResource(R.string.monitor_dns_filter_clear),
+                                            )
+                                        },
+                                    )
+                                }
+                                domainScope?.let { domain ->
+                                    AsteriskFilterChip(
+                                        selected = true,
+                                        onClick = { domainScope = null },
+                                        label = domain,
+                                        trailingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Clear,
+                                                contentDescription = stringResource(R.string.monitor_dns_filter_clear),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                     when {
                         !showClosed && displayedConnections.status == ConnectionMonitorStatus.ServiceStopped -> item("stopped") {
@@ -406,7 +513,7 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                         visibleConnections.isEmpty() -> item("empty") {
                             StatusCard(
                                 empty = true,
-                                message = if (query.isBlank() && tab.routeFilter == null) {
+                                message = if (!hasScopeOrQuery && tab.routeFilter == null) {
                                     stringResource(
                                         if (showClosed) R.string.monitor_connections_closed_empty
                                         else R.string.monitor_connections_empty,
@@ -456,17 +563,20 @@ internal fun ConnectionsMonitorPage(padding: PaddingValues) {
                 }
             },
             details = { connection ->
-                MonitoringDetailRow(
-                    stringResource(R.string.monitor_connections_rate),
-                    formatConnectionTraffic(connection, showRate = true),
-                )
+                val closedAt = if (showClosed) {
+                    displayedHistory.closed[connection.id]?.detectedAtMillis
+                } else null
+                if (closedAt == null) {
+                    MonitoringDetailRow(
+                        stringResource(R.string.monitor_connections_rate),
+                        formatConnectionTraffic(connection, showRate = true),
+                    )
+                }
                 ConnectionDetails(
                     connection = connection,
                     connectionRefreshMillis = connectionRefreshMillis,
                     policyChain = connectionPolicyChain(connection, referenceLabels, unavailableLabel),
-                    detectedClosedAt = if (showClosed) {
-                        displayedHistory.closed[connection.id]?.detectedAtMillis
-                    } else null,
+                    detectedClosedAt = closedAt,
                 )
             },
         )
@@ -568,7 +678,7 @@ private fun ConnectionsMonitorStatus(
         controls = {
             val stateLabel = if (showClosed) closedLabel else activeLabel
             MonitoringStatusMenu(
-                label = "$stateLabel · ${connectionSortLabel(sort)}",
+                label = "$stateLabel · ${connectionSortLabel(sort, showClosed)}",
                 expanded = showOptionsMenu,
                 onExpandedChange = { showOptionsMenu = it },
             ) {
@@ -584,16 +694,18 @@ private fun ConnectionsMonitorStatus(
                     )
                 }
                 MonitoringMenuGroupHeader(stringResource(R.string.monitor_connections_menu_sort))
-                ConnectionSort.entries.forEach { option ->
-                    AsteriskDropdownMenuItem(
-                        text = connectionSortLabel(option),
-                        selected = sort == option,
-                        onClick = {
-                            showOptionsMenu = false
-                            onSortChange(option)
-                        },
-                    )
-                }
+                ConnectionSort.entries
+                    .filter { it != ConnectionSort.ClosedAt || showClosed }
+                    .forEach { option ->
+                        AsteriskDropdownMenuItem(
+                            text = connectionSortLabel(option, showClosed),
+                            selected = sort == option,
+                            onClick = {
+                                showOptionsMenu = false
+                                onSortChange(option)
+                            },
+                        )
+                    }
             }
         },
     )
@@ -697,7 +809,7 @@ internal fun ConnectionAppIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(ANDROID_APP_ICON_SIZE_DP.dp)
+            .size(ConnectionIconSizeDp.dp)
             .clip(AsteriskShapeTokens.SmallContainer)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
@@ -707,6 +819,7 @@ internal fun ConnectionAppIcon(
                 imageVector = Icons.Rounded.Apps,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
             )
         } else {
             AsyncImage(
@@ -749,7 +862,7 @@ private fun ConnectionCard(
         selected = selected,
         onClick = onOpen,
         modifier = ContentWidthModifier.then(modifier),
-        dividerStart = if (app == null) 16.dp else (28 + ANDROID_APP_ICON_SIZE_DP).dp,
+        dividerStart = if (app == null) 16.dp else (28 + ConnectionIconSizeDp).dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = if (closed) 16.dp else 4.dp),
@@ -842,13 +955,14 @@ private fun ConnectionDetails(
     MonitoringDetailRow(stringResource(R.string.monitor_connections_source), connection.sourceAddress, address = true)
     MonitoringDetailRow(stringResource(R.string.monitor_connections_inbound), connection.inboundType)
     MonitoringDetailRow(stringResource(R.string.monitor_connections_target), connection.destinationAddress, address = true)
+    val locale = LocalConfiguration.current.locales[0]
     val geo = remember(connection.id, connection.destinationIp, connection.destinationAddress, connectionRefreshMillis) {
         connection.destinationGeo()
     }
     geo?.let {
         MonitoringDetailRow(
             stringResource(R.string.monitor_connections_location),
-            it.label(),
+            formatConnectionDetailLocation(it.countryCode, it.city, locale),
         )
     }
     MonitoringDetailRow(stringResource(R.string.monitor_connections_process), connection.process)
@@ -900,6 +1014,7 @@ internal fun StatusCard(message: String, loading: Boolean = false, empty: Boolea
 @Composable
 private fun connectionMonitorTabLabel(tab: ConnectionMonitorTab): String = stringResource(
     when (tab) {
+        ConnectionMonitorTab.All -> R.string.monitor_filter_all
         ConnectionMonitorTab.App -> R.string.monitor_filter_app
         ConnectionMonitorTab.Proxy -> R.string.monitor_filter_proxy
         ConnectionMonitorTab.Direct -> R.string.monitor_filter_direct
@@ -908,9 +1023,12 @@ private fun connectionMonitorTabLabel(tab: ConnectionMonitorTab): String = strin
 )
 
 @Composable
-private fun connectionSortLabel(sort: ConnectionSort): String = stringResource(
+private fun connectionSortLabel(sort: ConnectionSort, showClosed: Boolean): String = stringResource(
     when (sort) {
-        ConnectionSort.Traffic -> R.string.monitor_sort_rate
+        ConnectionSort.ClosedAt -> R.string.monitor_connections_closed_time
+        ConnectionSort.Traffic -> if (showClosed) R.string.monitor_sort_total else R.string.monitor_sort_rate
+        ConnectionSort.Download -> if (showClosed) R.string.monitor_connections_download else R.string.monitor_sort_download
+        ConnectionSort.Upload -> if (showClosed) R.string.monitor_connections_upload else R.string.monitor_sort_upload
         ConnectionSort.StartedAt -> R.string.monitor_sort_started
         ConnectionSort.Target -> R.string.monitor_sort_target
     },
@@ -921,6 +1039,19 @@ internal fun formatConnectionTraffic(connection: HurgeConnection, showRate: Bool
     if (showRate) return formatMonitoringRatePair(connection.uploadBytesPerSecond, connection.downloadBytesPerSecond)
     val total = formatHomeCompactBytes(connection.totalBytes()) ?: return "—"
     return "${total.number} ${total.unit}"
+}
+
+private fun formatConnectionDetailLocation(
+    countryCode: String,
+    city: String?,
+    locale: Locale,
+): String {
+    val countryName = Locale.forLanguageTag("und-$countryCode")
+        .getDisplayCountry(locale)
+        .takeIf { it.isNotBlank() && !it.equals(countryCode, ignoreCase = true) }
+        ?: countryCode
+    val place = city?.trim()?.takeIf { it.isNotEmpty() }?.let { "$it, $countryName" } ?: countryName
+    return "$place ${countryCodeToEmoji(countryCode)}"
 }
 
 private fun formatDuration(startedAtMillis: Long?, endedAtMillis: Long? = null): String {

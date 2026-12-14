@@ -26,6 +26,7 @@ internal data class DnsRecord(
     }
     val upstream: String get() = event.upstream.orEmpty()
     val elapsedMillis: Long get() = event.delay
+    val source: String? get() = event.answerSource
     val cached: Boolean get() = event.answerSource == "cache"
     val failed: Boolean get() = event.status != "answered" || (event.rcode ?: 0) != 0
     val route: DnsRoute

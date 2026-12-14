@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.NavKey
 import app.ResourceFileKind
 import app.HurgeDnsRuleState
 import app.HurgeRouteRuleState
+import features.monitoring.ConnectionSort
 import kotlinx.serialization.Serializable
 
 /**
@@ -103,7 +104,12 @@ sealed interface Route : NavKey {
     data object ResourceMonitor : Route
 
     @Serializable
-    data object ConnectionsMonitor : Route
+    data class ConnectionsMonitor(
+        val sort: ConnectionSort = ConnectionSort.Traffic,
+        val country: String? = null,
+        val city: String? = null,
+        val domain: String? = null,
+    ) : Route
 
     @Serializable
     data object TrafficMonitor : Route

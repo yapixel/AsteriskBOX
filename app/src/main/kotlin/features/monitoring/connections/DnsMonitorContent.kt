@@ -3,14 +3,21 @@
 
 package features.monitoring.connections
 
+import android.os.Build
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
@@ -21,33 +28,42 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.LocalAppServices
 import app.R
 import features.monitoring.ConnectionMonitorStatus
 import features.monitoring.MonitoringMenuGroupHeader
 import features.monitoring.MonitoringPauseButton
-import features.monitoring.MonitoringStatusHeader
 import features.monitoring.MonitoringStatusMenu
 import features.monitoring.dns.DnsQueryTypeFilters
 import features.monitoring.dns.DnsRecord
 import features.monitoring.dns.DnsRecordFilter
 import features.monitoring.dns.DnsRoute
 import features.monitoring.dns.DnsRouteFilters
+import features.monitoring.dns.DnsSourceFilters
+import features.monitoring.dns.DnsStatusFilters
 import features.monitoring.dns.dnsRcodeLabel
 import features.monitoring.dns.dnsStatusLabel
 import java.text.SimpleDateFormat
 import java.util.Date
+import kotlinx.coroutines.launch
 import system.ANDROID_APP_ICON_SIZE_DP
+import ui.clipboard.setPlainText
 import ui.components.AsteriskDropdownMenuItem
 import ui.components.AsteriskFilterChip
+import ui.components.AsteriskInfoChip
 import ui.icons.AsteriskIcons as Icons
 
 @Composable
@@ -59,10 +75,13 @@ internal fun DnsMonitorContent(
     onTogglePaused: () -> Unit,
     error: String,
     hasActiveFilter: Boolean,
-    filter: DnsRecordFilter?,
-    onFilterChange: (DnsRecordFilter?) -> Unit,
+    filters: List<DnsRecordFilter>,
+    onFilterChange: (List<DnsRecordFilter>) -> Unit,
+    slowestFirst: Boolean,
+    onSortChange: (Boolean) -> Unit,
     selectedUpstream: String?,
     onUpstreamSelect: (String?) -> Unit,
+    onDomainClick: (String) -> Unit,
     iconSizePx: Int,
     listState: LazyListState,
     contentPadding: PaddingValues,
@@ -70,8 +89,8 @@ internal fun DnsMonitorContent(
     val locale = LocalLocale.current.platformLocale
     val listTimeFormat = remember(locale) { SimpleDateFormat("HH:mm:ss", locale) }
     val detailTimeFormat = remember(locale) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", locale) }
-    var detailRecord by remember { mutableStateOf<DnsRecord?>(null) }
-    val visibleRecords = remember(filteredRecords) { filteredRecords?.asReversed() }
+    var detailRecord by remember(filters, selectedUpstream) { mutableStateOf<DnsRecord?>(null) }
+    val visibleRecords = filteredRecords
     val sessionActive = status != ConnectionMonitorStatus.ServiceStopped &&
         status != ConnectionMonitorStatus.Loading
     LaunchedEffect(sessionActive) {
@@ -95,9 +114,44 @@ internal fun DnsMonitorContent(
                     onUpstreamSelect(record.upstream.takeUnless { upstreamSelected })
                     detailRecord = null
                 },
+                onDomainClick = {
+                    detailRecord = null
+                    onDomainClick(record.domain.trimEnd('.'))
+                },
             )
         },
     ) {
+        item("dns-summary") {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.monitor_dns_count),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                AsteriskInfoChip(text = visibleRecords?.size?.toString() ?: DnsDetailUnavailable)
+                Box(Modifier.weight(1f, fill = false).widthIn(max = 148.dp * LocalDensity.current.fontScale)) {
+                    DnsFilterMenu(
+                        filters = filters,
+                        onFilterChange = onFilterChange,
+                        slowestFirst = slowestFirst,
+                        onSortChange = onSortChange,
+                    )
+                }
+                MonitoringPauseButton(
+                    paused = paused,
+                    contentDescription = stringResource(
+                        if (paused) R.string.monitor_dns_resume else R.string.monitor_dns_pause,
+                    ),
+                    onClick = onTogglePaused,
+                )
+            }
+        }
         when (status) {
             ConnectionMonitorStatus.ServiceStopped -> {
                 item("dns-stopped") { StatusCard(stringResource(R.string.monitor_service_not_enabled)) }
@@ -115,30 +169,8 @@ internal fun DnsMonitorContent(
             }
             ConnectionMonitorStatus.Available -> Unit
         }
-        item("dns-summary") {
-            MonitoringStatusHeader(
-                title = stringResource(R.string.monitor_dns_count),
-                value = visibleRecords?.size?.toString() ?: DnsDetailUnavailable,
-                summary = if (status == ConnectionMonitorStatus.Error) stringResource(R.string.monitor_data_stale) else null,
-                modifier = Modifier.padding(bottom = 8.dp),
-                controls = {
-                    DnsFilterMenu(
-                        filter = filter,
-                        onFilterChange = onFilterChange,
-                    )
-                },
-                statusRowOffset = 4.dp,
-                titleAction = { actionModifier ->
-                    MonitoringPauseButton(
-                        paused = paused,
-                        contentDescription = stringResource(
-                            if (paused) R.string.monitor_dns_resume else R.string.monitor_dns_pause,
-                        ),
-                        onClick = onTogglePaused,
-                        modifier = actionModifier,
-                    )
-                },
-            )
+        if (status == ConnectionMonitorStatus.Error) {
+            item("dns-stale") { StatusCard(stringResource(R.string.monitor_data_stale)) }
         }
         if (selectedUpstream != null) {
             item("dns-upstream-filter") {
@@ -207,15 +239,60 @@ private fun DnsDetailContent(
     timeFormat: SimpleDateFormat,
     upstreamSelected: Boolean,
     onToggleUpstream: () -> Unit,
+    onDomainClick: () -> Unit,
 ) {
     MonitoringDetailRow(
         label = stringResource(R.string.monitor_dns_detail_time),
         value = timeFormat.format(Date(record.timestampMillis)),
     )
-    MonitoringDetailRow(
-        label = stringResource(R.string.monitor_dns_detail_domain),
-        value = record.domain,
-    )
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val notifier = LocalAppServices.current.tipNotifier
+    val copied = stringResource(R.string.common_copied)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            stringResource(R.string.monitor_dns_detail_domain),
+            modifier = Modifier.widthIn(min = 112.dp).padding(top = 12.dp, bottom = 12.dp, end = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier
+                .offset(x = 5.dp)
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .combinedClickable(
+                    onClickLabel = stringResource(R.string.monitor_dns_view_connections),
+                    onClick = onDomainClick,
+                    onLongClickLabel = stringResource(R.string.monitor_copy_value),
+                    onLongClick = {
+                        scope.launch {
+                            clipboard.setPlainText(record.domain)
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) notifier.show(copied)
+                        }
+                    },
+                )
+                .padding(start = 10.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                record.domain,
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
     record.recordType?.let {
         MonitoringDetailRow(
             label = stringResource(R.string.monitor_dns_detail_type),
@@ -399,6 +476,13 @@ private fun dnsRouteLabel(route: DnsRoute): String? = when (route) {
 /** The label of a DNS filter, used by the filter menu. */
 @Composable
 private fun dnsFilterLabel(filter: DnsRecordFilter): String = when (filter) {
+    DnsRecordFilter.Answered -> stringResource(R.string.monitor_dns_answered)
+    DnsRecordFilter.Failed -> stringResource(R.string.monitor_dns_failed)
+    DnsRecordFilter.Timeout -> stringResource(R.string.monitor_dns_timeout)
+    DnsRecordFilter.Cached -> stringResource(R.string.monitor_dns_cached)
+    DnsRecordFilter.Upstream -> stringResource(R.string.monitor_dns_upstream)
+    DnsRecordFilter.FakeIp -> stringResource(R.string.monitor_dns_fake_ip)
+    DnsRecordFilter.Local -> stringResource(R.string.monitor_dns_local)
     DnsRecordFilter.A -> "A"
     DnsRecordFilter.AAAA -> "AAAA"
     DnsRecordFilter.HttpsOrSvcb -> stringResource(R.string.monitor_dns_filter_https)
@@ -419,37 +503,62 @@ private fun dnsResultLabel(record: DnsRecord): String =
 
 @Composable
 private fun DnsFilterMenu(
-    filter: DnsRecordFilter?,
-    onFilterChange: (DnsRecordFilter?) -> Unit,
+    filters: List<DnsRecordFilter>,
+    onFilterChange: (List<DnsRecordFilter>) -> Unit,
+    slowestFirst: Boolean,
+    onSortChange: (Boolean) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val filterLabel = stringResource(R.string.monitor_dns_filter)
+    val delayLabel = stringResource(R.string.monitor_dns_slowest)
+    val label = when {
+        filters.size > 1 -> "$filterLabel · ${filters.size}"
+        filters.size == 1 -> dnsFilterLabel(filters.first())
+        slowestFirst -> delayLabel
+        else -> filterLabel
+    }
     MonitoringStatusMenu(
-        label = if (filter == null) filterLabel else "$filterLabel · ${dnsFilterLabel(filter)}",
+        label = label,
         expanded = expanded,
         onExpandedChange = { expanded = it },
     ) {
-        MonitoringMenuGroupHeader(stringResource(R.string.monitor_dns_filter_routes))
-        DnsRouteFilters.forEach { option ->
+        MonitoringMenuGroupHeader(stringResource(R.string.monitor_connections_menu_sort))
+        listOf(false, true).forEach { byDelay ->
             AsteriskDropdownMenuItem(
-                text = dnsFilterLabel(option),
-                selected = option == filter,
+                text = if (byDelay) delayLabel else stringResource(R.string.home_requests_sort_newest),
+                selected = byDelay == slowestFirst,
                 onClick = {
-                    onFilterChange(option.takeUnless { it == filter })
+                    onSortChange(byDelay)
                     expanded = false
                 },
             )
         }
-        MonitoringMenuGroupHeader(stringResource(R.string.monitor_dns_filter_types))
-        DnsQueryTypeFilters.forEach { option ->
-            AsteriskDropdownMenuItem(
-                text = dnsFilterLabel(option),
-                selected = option == filter,
-                onClick = {
-                    onFilterChange(option.takeUnless { it == filter })
-                    expanded = false
-                },
-            )
+        AsteriskDropdownMenuItem(
+            text = stringResource(R.string.monitor_dns_filter_clear),
+            selected = false,
+            enabled = filters.isNotEmpty(),
+            onClick = {
+                onFilterChange(emptyList())
+                expanded = false
+            },
+        )
+        listOf(
+            R.string.monitor_dns_filter_routes to DnsRouteFilters,
+            R.string.monitor_dns_detail_status to DnsStatusFilters,
+            R.string.monitor_dns_detail_answer_source to DnsSourceFilters,
+            R.string.monitor_dns_filter_types to DnsQueryTypeFilters,
+        ).forEach { (title, options) ->
+            MonitoringMenuGroupHeader(stringResource(title))
+            options.forEach { option ->
+                AsteriskDropdownMenuItem(
+                    text = dnsFilterLabel(option),
+                    selected = option in filters,
+                    onClick = {
+                        val remaining = filters.filterNot { it in options }
+                        onFilterChange(if (option in filters) remaining else remaining + option)
+                    },
+                )
+            }
         }
     }
 }
