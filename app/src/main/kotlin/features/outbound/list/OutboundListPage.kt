@@ -106,6 +106,7 @@ import ui.components.AsteriskPinnedConfigApplyLayout
 import ui.components.AsteriskScaffold
 import ui.components.AsteriskSearchTopAppBar
 import ui.components.AsteriskTopBarControls
+import ui.components.TrackTopBarScroll
 import ui.components.WarningConfirmDialog
 import ui.components.rememberReorderPreview
 import ui.components.singBoxOptionLabel
@@ -706,10 +707,12 @@ internal fun OutboundListPage(
             isWideScreen = isWideScreen,
         )
         if (groups.isEmpty()) {
+            val scrollState = rememberScrollState()
+            TrackTopBarScroll { scrollState.canScrollBackward }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(contentPadding),
             ) {
                 OutboundGroupEmptyState(
@@ -776,6 +779,7 @@ internal fun OutboundListPage(
                 val dragScrollThresholdBottomPadding =
                     pageListPadding(adjustedContentPadding).calculateBottomPadding()
                 OutboundPage(
+                    currentPage = pagerState.currentPage == page,
                     onInteractionCountChange = onChildInteractionChange,
                     outbounds = preview.items,
                     contentPadding = pageListPadding(
